@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx",
+    "types": [
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src/renderer/src",
+    "src/shared",
+    "src/extract",
+    "tests/unit/*.tsx",
+    "tests/unit/helpers/app-stub.ts"
+  ]
+}

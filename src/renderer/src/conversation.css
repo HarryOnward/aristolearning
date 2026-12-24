@@ -1,0 +1,822 @@
+/*
+ * A question is a page flag: its number and its words on yellow. Folded, it is one short line. Open, it is the
+ * whole question, with what was answered on a slip of white paper beneath it and a field for following up at the
+ * slip's foot. It is the same object beside a page and in a collection's list.
+ */
+.flag {
+  display: flex;
+  position: relative;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(330px, 100%);
+  min-height: 34px;
+  padding: 5px 16px 5px 20px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: linear-gradient(to right, var(--flag-glue) 6px, var(--flag) 6px);
+  box-shadow: 0 1px 2px rgb(27 28 32 / 12%);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+}
+
+button.flag:hover {
+  background: linear-gradient(to right, var(--flag-glue) 6px, var(--flag-hover) 6px);
+}
+
+.flag .num {
+  flex: none;
+  font-weight: 700;
+}
+
+.flag .text {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+[data-open] > .flag {
+  align-items: baseline;
+  width: 100%;
+  max-width: none;
+  padding-block: 11px;
+  padding-right: 118px;
+  border-radius: 0 6px 0 0;
+  background: linear-gradient(to right, var(--flag-glue) 6px, var(--flag-open) 6px);
+  font-weight: 600;
+}
+
+/* Its answer is being read: the room is for that. */
+[data-open][data-past] > .flag .text {
+  overflow: hidden;
+  max-height: 1lh;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-open] > .flag .text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fold {
+  display: grid;
+  position: absolute;
+  top: 7px;
+  right: 10px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+}
+
+/* All of it stands above the answer. */
+[data-open][data-lengthy] > .flag .text {
+  -webkit-line-clamp: 2;
+}
+
+.thread .whole {
+  margin: 0 0 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Beside the control that folds it: the one that takes the question away, and the one that copies it. */
+.remove-question,
+.copy-question {
+  display: grid;
+  position: absolute;
+  top: 7px;
+  right: 44px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink-2);
+}
+
+.copy-question {
+  right: 76px;
+}
+
+.remove-question:hover,
+.copy-question:hover {
+  background: rgb(27 28 32 / 10%);
+  color: var(--ink);
+}
+
+/* That a question was removed, and the way to have it back: said for a while at the foot of the window. */
+.removed-strip {
+  display: flex;
+  position: fixed;
+  z-index: 6;
+  bottom: 24px;
+  left: 50%;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 6px 6px 16px;
+  border-radius: var(--round);
+  background: var(--ink);
+  box-shadow: var(--float);
+  color: var(--paper);
+  font-size: var(--small);
+  translate: -50% 0;
+}
+
+.removed-strip button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: calc(var(--round) - 2px);
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+
+.removed-strip button:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.fold:hover {
+  background: rgb(27 28 32 / 10%);
+}
+
+/* An answer is arriving behind a folded flag. */
+.flag .arriving {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+/* A new question is written on its flag. */
+.draft .flag textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(2lh + 20px);
+  max-height: calc(7lh + 20px);
+  padding: 10px 12px;
+  border-radius: var(--round);
+  background: rgb(255 255 255 / 72%);
+}
+
+.draft textarea::placeholder {
+  color: var(--flag-ink-2);
+  font-weight: 500;
+}
+
+.conversation textarea {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 1.5;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.conversation textarea:focus-visible {
+  outline: none;
+}
+
+/* What is being written has one sheet, the flag's own, with what can be done with it at its foot. */
+.draft .slip {
+  background: var(--flag-open);
+  cursor: text;
+}
+
+.draft > .flag {
+  padding-block: 14px 4px;
+  /* The field ends beside the cross that closes it. */
+  padding-right: 48px;
+}
+
+/* The glue of the flag goes down the whole of it. */
+.margin:not([data-narrow]) .draft[data-open] .slip::before {
+  background: linear-gradient(to right, var(--flag-glue) 7px, var(--flag-open) 7px);
+}
+
+.draft:focus-within {
+  border-radius: 0 6px var(--slip-round) 0;
+  outline: 1px solid var(--flag-glue);
+  outline-offset: 0;
+}
+
+.slip {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  margin-left: 8px;
+  border-radius: 0 0 var(--slip-round) 0;
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+
+/* The edges of the flags that lie behind it do not show beside it. */
+.margin:not([data-narrow]) [data-open] .slip::before {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 8px;
+  background: var(--paper);
+  content: "";
+}
+
+/* It is unfolded with its flag, by Conversation.tsx: what is written on it is uncovered as it grows. */
+
+.thread {
+  padding: 18px 22px 14px;
+}
+
+.answer p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.answer p {
+  /* However wide the reader makes it, a line can be read back from its end. */
+  max-width: 74ch;
+}
+
+.answer p + p {
+  margin-top: 0.8em;
+}
+
+[data-answers="serif"] .answer p {
+  font-family: var(--serif);
+  font-size: 1.04em;
+}
+
+/* The answer itself, before what it rests on. */
+.answer p[data-lead] {
+  font-weight: 500;
+}
+
+.answer strong {
+  font-weight: 600;
+}
+
+.turn-note {
+  color: var(--ink-2);
+}
+
+/* That it is at work, and has not stopped: a light goes over the words. */
+.turn-note.thinking {
+  width: max-content;
+  max-width: 100%;
+  background: linear-gradient(100deg, var(--ink-2) 35%, rgb(85 88 95 / 45%) 50%, var(--ink-2) 65%) 0 0 / 300% 100%;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turn-note.thinking {
+    animation: over 1.8s linear infinite;
+  }
+}
+
+@keyframes over {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+.answer p + .turn-note {
+  margin-top: 10px;
+}
+
+.turn-note.corrected {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.answer p + .turn-note.corrected {
+  margin-top: 14px;
+}
+
+.turn-note.failed {
+  color: var(--wrong);
+}
+
+.follow-up {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.follow-up .asked {
+  margin-bottom: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* It has a number of its own, as on the map. */
+.follow-up .asked .num {
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 0 4px 4px 0;
+  background: var(--flag);
+  font-weight: 700;
+}
+
+.thread .from,
+.thread .passage {
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  overflow-wrap: anywhere;
+}
+
+.thread .page {
+  margin-right: 4px;
+  font-weight: 600;
+}
+
+.slip .foot {
+  flex: none;
+  padding: 10px 12px 12px;
+}
+
+/* One row: what the app can suggest, and what is done with what was written. */
+.draft .foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.draft .foot > :is(.core, .alert) {
+  flex: 1 1 100%;
+}
+
+.draft .foot > .ask {
+  order: 1;
+  margin-left: auto;
+}
+
+.draft .foot > .core {
+  order: 2;
+}
+
+.foot .alert {
+  padding: 0 10px 8px;
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.questions .ask {
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--round);
+  background: var(--ground);
+}
+
+/* Lighter than elsewhere: the reader is put here once they have asked, and it is the answer they are to look at. */
+.questions .ask:focus-within {
+  outline: 1px solid var(--ink-2);
+  outline-offset: -1px;
+}
+
+.questions .ask textarea {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-height: 6lh;
+  margin: 5px 0;
+}
+
+.questions .ask textarea::placeholder {
+  color: var(--ink-2);
+}
+
+.ask .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.ask .primary {
+  margin-left: 4px;
+}
+
+.btn.recording {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn.recording .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wrong);
+}
+
+/* The offer of the speech model, and its download: a row of its own above the buttons. */
+.voice-model {
+  flex-basis: 100%;
+  padding: 8px 10px;
+  font-size: var(--small);
+}
+
+.voice-model .choices {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Questions the app suggests: offered, never asked for the reader. */
+.more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 1.43;
+}
+
+.more:hover {
+  background: var(--tint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .more svg {
+    transition: rotate 180ms var(--ease);
+  }
+}
+
+.more[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+.core .coming {
+  margin: 8px 0 0;
+}
+
+.core p {
+  margin-bottom: 6px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.starters li button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.starters li button:hover {
+  background: var(--tint);
+}
+
+.starters svg {
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+
+/* What went wrong with nothing open: in the corner, whatever the reader is looking at. */
+.trouble {
+  display: flex;
+  position: fixed;
+  z-index: 6;
+  right: 24px;
+  bottom: 20px;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--slip-round);
+  background: rgb(255 255 255 / 76%);
+  box-shadow: var(--float);
+  backdrop-filter: blur(14px) saturate(1.6);
+}
+
+.trouble .alert {
+  padding: 4px 8px 4px 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flag .arriving {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.cited {
+  white-space: nowrap;
+}
+
+/* In a collection's answer: the document, by its number, and the page a statement rests on. A way there, when it is a button. */
+.cite {
+  display: inline-block;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--tint);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+button.cite:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* One that leads nowhere: its document is gone, or was never there. */
+span.cite {
+  outline: 1px dashed var(--ink-2);
+  outline-offset: -1px;
+  background: none;
+}
+
+/*
+ * Beside the pages. Each flag is put in its place by Conversation.tsx, and its glued end lies over the page's edge.
+ */
+.margin {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  width: calc(var(--flags) + 8px);
+  /* As tall as the pages, which Conversation.tsx tells it, so that what is held in it can go with the reader; empty, it is not in their way. */
+  height: 0;
+  margin-left: -8px;
+  pointer-events: none;
+}
+
+.margin :is([data-flag], .invite, .removed-strip) {
+  pointer-events: auto;
+}
+
+.margin .questions {
+  position: absolute;
+  inset: 0;
+}
+
+.pdf[data-beside] .margin:not([data-narrow]) {
+  width: calc(var(--slip) + 8px);
+}
+
+.list li,
+.list .draft {
+  position: relative;
+}
+
+.margin [data-flag] {
+  display: flex;
+  position: absolute;
+  top: 0;
+  left: 0;
+  flex-direction: column;
+  max-width: 100%;
+}
+
+/* The open one stays in sight while the pages go by beneath, all of it: it goes down with the reader, or up, from where it stands. */
+.margin:has(> .draft[data-held])::before,
+.margin .questions:has(> [data-held])::before {
+  display: block;
+  height: var(--held);
+  content: "";
+}
+
+.margin [data-held] {
+  position: sticky;
+  top: 16px;
+  bottom: 16px;
+  transition: none;
+}
+
+.margin [data-under] {
+  opacity: 0;
+}
+
+.margin [data-open] {
+  z-index: 1;
+  width: 100%;
+}
+
+.margin .thread {
+  flex: 0 1 auto;
+  padding-bottom: 26px;
+  /* As beside the map: what goes on under the field fades, and a line is never cut through. */
+  mask-image: linear-gradient(to top, transparent, #000 22px);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.margin .flag {
+  max-width: min(330px, var(--flags) + 8px);
+}
+
+.margin [data-open] > .flag {
+  max-width: none;
+}
+
+.margin .invite {
+  position: absolute;
+  top: 24px;
+  left: 32px;
+  width: min(300px, 100% - 32px);
+}
+
+.margin .invite p {
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.margin .invite .starters {
+  margin: 0 -10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .margin [data-stood] {
+    transition: translate var(--travel, 200ms) var(--travel-ease, var(--ease));
+  }
+}
+
+/* On a large screen the print is larger, and what is beside it is too. */
+.margin[data-wide] {
+  --body: clamp(17px, 1.33vw, calc(17px * var(--print, 1)));
+  --lead: clamp(19px, 1.48vw, calc(19px * var(--print, 1)));
+  font-size: var(--body);
+}
+
+.margin[data-wide] .flag {
+  max-width: calc(var(--flags) + 8px);
+  font-size: clamp(16px, 1.25vw, calc(16px * var(--print, 1)));
+}
+
+.margin[data-wide] [data-open] > .flag {
+  max-width: none;
+}
+
+.margin[data-wide] [data-open] > .flag {
+  font-size: var(--body);
+  line-height: 1.45;
+}
+
+.margin[data-wide] .invite {
+  width: min(340px, 100% - 32px);
+}
+
+/* With something else in the margin, or no room beside the page, a folded flag is its number. */
+.margin[data-tabs] li:not([data-open]) .flag {
+  /* What it stands in may have no width of its own. */
+  max-width: none;
+  padding: 5px 10px 5px 16px;
+}
+
+.margin[data-tabs] li:not([data-open]) .text,
+.margin[data-tabs] .invite {
+  display: none;
+}
+
+/* With no room beside the page an open question lies over it, clear of its passage. */
+.margin[data-narrow] {
+  width: 0;
+}
+
+.margin[data-narrow] [data-flag] {
+  max-width: none;
+}
+
+.margin[data-narrow] [data-open] {
+  right: -44px;
+  left: auto;
+  width: var(--slip);
+}
+
+.margin[data-narrow] [data-open] .slip {
+  box-shadow: var(--float);
+}
+
+/* A list of them, in a collection. */
+.list {
+  height: 100%;
+  overflow: auto;
+  padding: 8px max(24px, calc((100% - 720px) / 2)) 32px;
+}
+
+.list .invite {
+  padding-bottom: 12px;
+  color: var(--ink-2);
+}
+
+.list [data-flag] + [data-flag] {
+  margin-top: 8px;
+}
+
+.list .questions:not(:empty) + .draft {
+  margin-top: 8px;
+}
+
+/* There is no page here for a flag to be glued to. */
+.list .flag {
+  max-width: 100%;
+  padding-left: 16px;
+  border-radius: 6px;
+  background: var(--flag);
+}
+
+.list button.flag:hover {
+  background: var(--flag-hover);
+}
+
+.list [data-open] > .flag {
+  padding-left: 22px;
+  border-radius: var(--slip-round) var(--slip-round) 0 0;
+}
+
+.list .slip {
+  margin-left: 0;
+  border-radius: 0 0 var(--slip-round) var(--slip-round);
+}
+
+.list [data-open]:not(:last-child) {
+  margin-bottom: 16px;
+}
+
+.list .answer {
+  max-width: 70ch;
+}
+
+/* Following up stays in reach while a long answer is read. */
+.list .questions .foot {
+  position: sticky;
+  bottom: -32px;
+  border-radius: 0 0 var(--slip-round) var(--slip-round);
+  background: var(--paper);
+}
+
+/* The question that would go one level further down than the answer above it. */
+/* Its own room, and not a gap: a press that lands there is still one on the field above. */
+.deeper {
+  padding-top: 18px;
+}
+
+.deeper p {
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+.deeper .starters {
+  margin: 2px -10px 0;
+}

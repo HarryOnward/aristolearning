@@ -1,0 +1,386 @@
+/*
+ * The reader explains: their words are the page, set large on the bare ground. What the listener asks is a slip of
+ * paper handed back. No yellow but on what becomes a question.
+ */
+.explain {
+  position: absolute;
+  z-index: 5;
+  inset: 52px 0 0;
+  overflow-y: auto;
+  background: var(--ground);
+}
+
+/* The pages keep their place, closed. */
+[data-view="explain"] > :not(.bar, .explain, .problem-strip) {
+  visibility: hidden;
+}
+
+.explain h2 {
+  font-size: var(--display);
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.explain h3 {
+  margin: 0 0 12px;
+  font-size: var(--lead);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.explain .open {
+  width: min(640px, 100% - 64px);
+  margin: 12vh auto 48px;
+}
+
+/* What will be asked, before it is. */
+.explain .open .ahead {
+  margin-top: 24px;
+  padding: 18px 24px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+  color: inherit;
+  font-size: var(--body);
+  line-height: 1.5;
+}
+
+.explain .open ol.ahead {
+  counter-reset: ahead;
+  list-style: none;
+}
+
+.explain .ahead li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  counter-increment: ahead;
+}
+
+.explain .ahead li::before {
+  color: var(--ink-2);
+  content: counter(ahead);
+}
+
+/* The next one is still being chosen. */
+.explain .ahead .yet {
+  color: var(--ink-2);
+}
+
+.explain .ahead li + li {
+  margin-top: 10px;
+}
+
+.explain .open > p,
+.explain .how {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: var(--lead);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.explain .ways {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+/* One question: what is said scrolls above the place where it is said. */
+.explain.telling {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The place to say it in stands under what was said, and comes to rest at the foot of the window. */
+.explain .talk {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 44px max(32px, (100% - 720px) / 2) 32px;
+}
+
+.explain .mine {
+  margin-top: 28px;
+  font-size: calc(19px * var(--print, 1));
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* One thing said on from another, with nothing asked between, is one explanation. */
+.explain .mine + .mine {
+  margin-top: 12px;
+}
+
+.explain .asks {
+  margin-top: 24px;
+  padding: 16px 20px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+  font-size: var(--lead);
+  line-height: 1.5;
+}
+
+.explain .say {
+  flex: none;
+  width: min(720px, 100% - 64px);
+  margin: 0 auto 36px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.explain .say textarea {
+  display: block;
+  width: 100%;
+  max-height: 30vh;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--lead);
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.explain .say textarea::placeholder {
+  color: var(--ink-2);
+}
+
+.explain .say .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.explain .say .count {
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+}
+
+/* How far it has come stays on one line, whatever is said beside it. */
+.explain .say .count:first-child {
+  flex: none;
+}
+
+.explain .say .count + .count::before {
+  margin-right: 10px;
+  content: "";
+  border-left: 1px solid var(--line);
+}
+
+.explain .say .gap {
+  flex: 1;
+}
+
+.explain .ear {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  font-size: var(--lead);
+}
+
+.explain .bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+}
+
+.explain .bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+  transform: scaleY(0.25);
+  transition: transform 200ms var(--ease);
+}
+
+/* The reader's voice moves them; while they say nothing they lie low. */
+@media (prefers-reduced-motion: no-preference) {
+  .explain [data-state="hearing"] .bars i {
+    animation: sound 900ms ease-in-out infinite alternate;
+  }
+}
+
+.explain .bars i:nth-child(2) {
+  animation-delay: -350ms;
+}
+
+.explain .bars i:nth-child(3) {
+  animation-delay: -700ms;
+}
+
+.explain .bars i:nth-child(4) {
+  animation-delay: -150ms;
+}
+
+.explain .bars i:nth-child(5) {
+  animation-delay: -550ms;
+}
+
+@keyframes sound {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* What came of it. */
+.explain .came {
+  width: min(1120px, 100% - 128px); /* clear of the button for sound in the corner */
+  margin: 36px auto 48px;
+}
+
+.explain .cols {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  align-items: start;
+  gap: 32px 56px;
+  margin-top: 28px;
+}
+
+/* With nothing to go back to there is one thing to read, and it stands under the heading. */
+.explain .cols[data-one] {
+  grid-template-columns: minmax(0, 60ch);
+}
+
+.explain .cols > div:empty {
+  display: none;
+}
+
+.explain .came:has(.cols[data-one]) {
+  width: min(60ch, 100% - 128px);
+}
+
+/* What could be explained next waits until this has been read. */
+.explain .others {
+  max-width: 60ch;
+  margin-top: 28px;
+}
+
+.explain .card {
+  margin-bottom: 16px;
+  padding: 20px 24px 18px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+
+.explain dl {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px 16px;
+  font-size: var(--body);
+  line-height: 1.5;
+}
+
+.explain dt {
+  color: var(--ink-2);
+}
+
+.explain dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The document's own words, as they are in print. */
+.explain .print {
+  font-family: Charter, "Iowan Old Style", Georgia, serif;
+  font-size: var(--body);
+}
+
+.explain .acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* It becomes a question, so it looks like one. */
+.explain .flagged {
+  flex-basis: 100%;
+  padding: 8px 14px 8px 20px;
+  border: 0;
+  border-radius: 0 var(--round) var(--round) 0;
+  background: linear-gradient(to right, var(--flag-glue) 6px, var(--flag) 6px);
+  font-size: var(--body);
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  transition: transform 140ms var(--ease);
+}
+
+.explain .flagged:hover {
+  background: linear-gradient(to right, var(--flag-glue) 6px, var(--flag-hover) 6px);
+}
+
+.explain .flagged:active {
+  transform: scale(0.99);
+}
+
+.explain :is(.clear, .rest) {
+  margin: 0 0 28px;
+  padding: 0;
+  font-size: var(--body);
+  line-height: 1.45;
+  list-style: none;
+}
+
+.explain .clear li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.explain .clear svg {
+  margin-top: 4px;
+}
+
+.explain .clear span {
+  display: block;
+}
+
+.explain .clear span::first-letter {
+  text-transform: uppercase;
+}
+
+.explain .onward {
+  margin-top: 18px;
+}
+
+/* Each question is itself what is pressed to explain it. */
+.explain .rest button {
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  line-height: 1.45;
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+
+.explain .rest button:hover {
+  background: var(--tint);
+}
+
+@media (max-width: 900px) {
+  .explain .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

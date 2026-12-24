@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2023"
+    ],
+    "types": [
+      "node",
+      "electron-vite/node"
+    ]
+  },
+  "include": [
+    "src/main",
+    "src/preload",
+    "src/core",
+    "src/shared",
+    "scripts",
+    "tests/unit/*.ts",
+    "tests/unit/helpers/fake-child.ts",
+    "tests/e2e",
+    "*.config.ts"
+  ]
+}

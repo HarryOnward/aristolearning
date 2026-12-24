@@ -1,0 +1,936 @@
+/*
+ * The map of questions, drawn as a chart of a coast. The text is the shore on the left. From there the water deepens
+ * to the right, and that is the one thing drawn large. Questions are flags here too: yellow is the reader's own, an
+ * outline when asked, filled in once they have said the answer in their own words. What could be asked is only dashed.
+ */
+.map {
+  --depth-0: #f4f7f8;
+  --depth-1: #eaf0f3;
+  --depth-2: #dfe8ed;
+  --depth-3: #d2dfe6;
+  --sea: #3f5472;
+  --unasked: #4d6278;
+  --glue: #d99f00;
+  display: grid;
+  position: absolute;
+  z-index: 5;
+  inset: 52px 0 0;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(400px, 33vw, 600px);
+  gap: 0 16px;
+  /* Under it is the row of the background sound's button. */
+  padding: 0 16px 54px;
+  background: var(--ground);
+}
+
+/* The pages, or a collection's list, keep their place under the map, out of reach. */
+[data-view="map"] > :not(.bar, .map) {
+  visibility: hidden;
+}
+
+.map .head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 56px;
+  padding: 8px 4px 8px 12px;
+  /* It goes with the bar above it, and not with what is read. */
+  --small: 14px;
+  font-size: var(--small);
+}
+
+.map .head .views {
+  flex: none;
+  margin: 0;
+}
+
+.map .keys {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  min-width: 0;
+  font-size: var(--small);
+}
+
+.map .keys li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.map .keys svg {
+  flex: none;
+}
+
+.map .notice {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  min-width: 0;
+}
+
+.map .state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.map .chart,
+.map .panel {
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+
+.map .room {
+  --small: 14px;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* All words on the sheet are of one size, which goes with the width of its columns (see MapChart.tsx). */
+.map .sheet {
+  --body: var(--type);
+  --small: var(--type);
+  font-size: var(--type);
+}
+
+/* What is read beside it has the reader's own size, as far as a narrow column can carry it. */
+.map .panel {
+  container-type: inline-size;
+}
+
+.map .panel > * {
+  /* How much of its width a line of print may be tall. */
+  --share: 1cqi;
+  --small: clamp(14px, 3.5 * var(--share), calc(14px * var(--print, 1)));
+  --body: clamp(16px, 4 * var(--share), calc(16px * var(--print, 1)));
+  --lead: clamp(17px, 4.25 * var(--share), calc(17px * var(--print, 1)));
+  font-size: var(--body);
+}
+
+/* As tall as the panel beside it. */
+.map .chart {
+  overflow-anchor: none;
+  height: 100%;
+}
+
+.map .chart,
+.map .reading {
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+/* Where there is more below, it fades, and no line of a question is cut through. */
+.map .room[data-cut]::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 26px;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(to top, var(--paper), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+/* On a map that begins higher up than what is seen. */
+.map .room .past {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--names) + 8px);
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: var(--float);
+  background: var(--paper);
+}
+
+.map .room .past svg {
+  rotate: -90deg;
+}
+
+/* A flag, in all that it can be. */
+.map .mark {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 20px;
+  border: 1.5px solid var(--glue);
+  border-left-width: 5px;
+  border-radius: 0 4px 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  text-align: center;
+  white-space: nowrap;
+  background: #fffbe9;
+  transition: background-color 300ms var(--ease), transform 160ms var(--ease);
+}
+
+.map [data-said] > .mark,
+.map .mark[data-said] {
+  background: var(--flag-glue);
+}
+
+/* A tick, so that it is not taken for the yellow that every flag has. */
+.map .mark svg {
+  width: 11px;
+  height: 11px;
+  margin-left: 2px;
+  stroke-width: 2.5;
+  vertical-align: -1px;
+}
+
+.map .keys .mark svg {
+  margin: 0;
+}
+
+/* What a question less deep than the one it came of leads on from. */
+.map .q .from {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--small);
+  line-height: 1.35;
+}
+
+.map .q[data-fold] .from {
+  display: none;
+}
+
+/* It is full once they have been held against the answer. */
+.map [data-said="going"] > .mark {
+  background: linear-gradient(90deg, var(--flag-glue) 50%, #fffbe9 50%);
+}
+
+.map .q .over {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  margin-top: 5px;
+  font-size: var(--small);
+  line-height: 1.35;
+}
+
+.map [data-ask] > .mark {
+  border: 1.5px dashed var(--unasked);
+  background: rgb(255 255 255 / 65%);
+  color: var(--unasked);
+}
+
+/* The chart. */
+.map .sheet {
+  position: relative;
+  min-height: 100%;
+}
+
+/* The questions that could be asked are laid out unseen, and may reach below the last of it. */
+.map .sheet[data-overview] {
+  overflow-y: clip;
+}
+
+.map .sheet > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.map .depth[data-level="0"] { fill: var(--depth-0); }
+.map .depth[data-level="1"] { fill: var(--depth-1); }
+.map .depth[data-level="2"] { fill: var(--depth-2); }
+.map .depth[data-level="3"] { fill: var(--depth-3); }
+
+.map .rule {
+  stroke: rgb(27 28 32 / 9%);
+}
+
+.map .depths {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: var(--names);
+  border-bottom: 1.5px solid #8797a8;
+  background: var(--paper);
+}
+
+.map .depths span {
+  position: absolute;
+  bottom: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+/* Which way the depths go. */
+.map .depths .way {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.map .named {
+  position: absolute;
+  left: 24px;
+  pointer-events: none;
+}
+
+/* It goes along with its questions, under the names of the depths. */
+.map .part {
+  position: sticky;
+  top: calc(var(--names) + 14px);
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  /* Only a word too long for the column is divided. */
+  overflow-wrap: break-word;
+  hyphens: auto;
+  hyphenate-limit-chars: 14 5 4;
+  text-wrap: balance;
+}
+
+.map .part.bare,
+.map .part.run {
+  font-weight: 400;
+}
+
+.map button.part:hover,
+.map .q:not([data-came]):hover:not(:disabled) .words,
+.map .q[data-came]:hover:not(:disabled) .over:nth-child(2) {
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+.map .thread {
+  fill: none;
+  stroke: #23303f;
+  stroke-width: 1.75;
+  transition: d 460ms var(--glide);
+}
+
+/* The line of questions that is pointed at, or open. */
+.map .thread[data-lit] {
+  stroke-width: 3;
+}
+
+.map .thread.offer {
+  stroke: var(--unasked);
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+.map .ripple {
+  fill: none;
+  opacity: 0;
+  stroke: #fff;
+  stroke-width: 2;
+  animation: ripple 1100ms var(--ease);
+}
+
+@keyframes ripple {
+  from {
+    r: 8px;
+    opacity: 1;
+  }
+
+  to {
+    r: 74px;
+    opacity: 0;
+  }
+}
+
+.map .q {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  transition: transform 460ms var(--glide);
+}
+
+.map .q[data-new],
+.map .thread[data-new] {
+  transition: none;
+}
+
+.map .q .words {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  border-radius: 4px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  /* As many as let the whole map be seen at once. */
+  -webkit-line-clamp: var(--lines, 6);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  /* Only a word too long for its column is divided. */
+  hyphens: auto;
+  hyphenate-limit-chars: 14 5 4;
+}
+
+/* One with no short form is known again by how it begins. */
+.map .q[data-long] .words {
+  -webkit-line-clamp: min(3, var(--lines, 6));
+}
+
+.map .q[data-brief] .words {
+  margin-top: 3px;
+  line-height: var(--line);
+  -webkit-line-clamp: var(--lines, 1);
+}
+
+.map .q[data-ask] .words {
+  margin-top: 3px;
+  color: #34465a;
+}
+
+.map .q[data-quiet] {
+  visibility: hidden;
+}
+
+/* What was put right since is not to be learned from. */
+.map .q[data-came][data-fixed] .words {
+  color: var(--ink-2);
+}
+
+.map .q .stance,
+.map .q[data-came] .mark + .over {
+  font-weight: 600;
+}
+
+.map .q .stance + .words {
+  margin-top: 1px;
+}
+
+.map .q[data-fixed] .words + .over {
+  font-weight: 600;
+}
+
+.map .q[data-own] .words {
+  margin-inline: -6px 0;
+  padding: 3px 6px 0;
+  border-bottom: 4px solid transparent; /* not padding, in which the first line cut off would show */
+  background: var(--passage);
+}
+
+.map .q[data-fold] .words,
+.map .q:is([data-fold], [data-brief]) .over {
+  display: none;
+}
+
+/* That it was a doubt is seen at a glance too. */
+.map .q[data-brief] .stance {
+  display: block;
+  margin-top: 3px;
+}
+
+/* It fades until it is known where it stands, and says why. */
+.map .q[data-brief][data-pending] .words {
+  -webkit-line-clamp: 1;
+}
+
+.map .q[data-brief][data-pending] .over:last-child {
+  display: block;
+  margin-top: 3px;
+  line-height: var(--line);
+}
+
+/* What it asks is there as soon as it is pointed at. */
+.map .q[data-fold]:is(:hover, :focus-visible) .words {
+  position: absolute;
+  z-index: 3;
+  top: 26px;
+  left: -8px;
+  display: block;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 11px;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: 0 2px 12px rgb(27 28 32 / 18%);
+  text-decoration: none;
+  pointer-events: none;
+}
+
+.map .q[data-came] .over {
+  -webkit-line-clamp: 8;
+}
+
+/* What an answer came to is there to be read, not only to be known again. */
+.map .q[data-came] .words {
+  -webkit-line-clamp: 12;
+}
+
+/* The reader knows what they said by how it begins, and has it whole beside the map. */
+.map .q[data-own] .words {
+  -webkit-line-clamp: 6;
+}
+
+/* The same idea is at work in it as in the one that is open. */
+.map .q[data-alike] .mark,
+.map .keys .mark[data-alike] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--glue);
+}
+
+/* Heavier without being wider, so that its lines break where they did. */
+.map .q[aria-pressed="true"] .words {
+  -webkit-text-stroke: 0.4px currentcolor;
+}
+
+.map .q[aria-pressed="true"] .mark {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink);
+}
+
+.map .q:active:not(:disabled) .mark {
+  transform: scale(0.94);
+}
+
+.map .q[data-pending] .mark {
+  animation: await 1400ms ease-in-out infinite alternate;
+}
+
+@keyframes await {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* The question that is open, or where to go from here, and under it the one field to write in. */
+.map .panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.map .reading {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 26px;
+  min-height: 0;
+  padding: 22px 26px 26px;
+  /* What goes on under the field fades: a line is never cut through. */
+  mask-image: linear-gradient(to top, transparent, #000 22px);
+}
+
+.map .reading > * {
+  min-width: 0;
+}
+
+.map .panel > .alert {
+  margin: 0;
+  padding: 10px 26px;
+}
+
+.map .composer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.map .composer .views {
+  margin: 0;
+}
+
+.map .composer textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: 168px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--paper);
+  line-height: 1.5;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.map .composer textarea:focus-visible {
+  border-color: var(--ink-2);
+  outline: 1px solid var(--ink-2);
+}
+
+.map .composer textarea::placeholder {
+  color: var(--ink-2);
+}
+
+.map .composer .with {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.map .speak {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map .passage {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+/* What the question is about is recalled in two lines: the answer comes next. */
+.map .passage mark {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  padding: 2px 0;
+  background: var(--passage);
+  box-shadow: 0 1.5px var(--glue);
+  color: inherit;
+  box-decoration-break: clone;
+  transition: background-color 150ms ease;
+}
+
+.map .passage span {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+.map .passage:hover span {
+  color: var(--ink);
+}
+
+.map .passage:hover mark {
+  background: var(--passage-open);
+}
+.map .panel header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: -10px;
+}
+
+.map .panel h2 {
+  flex: 1;
+  font-size: clamp(18px, 4.5 * var(--share), calc(18px * var(--print, 1)));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* One said aloud, as long as a paragraph, is read as one. */
+.map .panel h2[data-long] {
+  font-size: var(--body);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.map .panel h3 {
+  margin: 0 0 8px;
+  font-size: var(--body);
+  font-weight: 600;
+}
+
+.map .panel .fold {
+  position: static;
+  flex: none;
+  margin: -3px -8px 0 0;
+}
+
+.map .answer {
+  font-size: inherit;
+}
+
+.map .answer p {
+  line-height: 1.6;
+}
+
+.map .follow-up:first-child {
+  margin-top: 0;
+}
+
+.map .asked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.map .asked .btn {
+  padding: 3px 10px;
+}
+
+.map .go {
+  display: flex;
+  gap: 12px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color 150ms ease;
+}
+
+.map .go .brief {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.map .go:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.map .go:disabled {
+  color: var(--ink-2);
+}
+
+.map .go .mark {
+  margin-top: 3px;
+}
+
+.map .go:first-child {
+  margin-top: -6px;
+}
+
+.map h3 + .go {
+  margin-top: -4px;
+}
+
+.map .panel :not(footer) > p + .btn,
+.map .panel p + .go,
+.map .panel ul + .btn {
+  margin-top: 10px;
+}
+
+.map .said {
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: var(--round);
+  background: var(--passage);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.map .say .remark {
+  margin-bottom: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.map .rests {
+  margin-top: 6px;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.map .rests li {
+  margin: 4px 0;
+}
+
+.map .rests li[data-given] {
+  position: relative;
+  list-style: none;
+}
+
+.map .rests li[data-given] svg {
+  position: absolute;
+  top: 4px;
+  left: -22px;
+}
+
+.map .rests li::marker {
+  color: var(--ink-2);
+}
+
+.map .panel .say {
+  scroll-margin-top: 20px;
+}
+
+.map .panel footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.map .panel footer .quiet:first-child {
+  margin-left: -12px;
+}
+
+.map .mover {
+  display: grid;
+  gap: 12px;
+  margin-top: -10px;
+}
+
+.map .mover .views {
+  flex-wrap: wrap;
+  justify-self: start;
+}
+
+.map .mover label:not(.auto) {
+  display: grid;
+  gap: 6px;
+}
+
+.map select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+
+.map .auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.map .auto input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 4px 0 0;
+  accent-color: var(--ink);
+}
+
+/* A map of a few questions leaves the room to what is read beside it. */
+@media (min-width: 1081px) {
+  .map[data-few] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.map .away {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-2);
+}
+
+/* Where there is no room for both side by side, what is open is read beneath the map. */
+@media (max-width: 1080px) {
+  .map {
+    /* The map is as tall as its questions, up to half; the rest is for what is read. */
+    grid-template: auto fit-content(50%) minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 12px 0;
+  }
+
+  .map .head {
+    margin-bottom: -12px;
+  }
+
+  /* As wide as the map above it, it is of a size with that. */
+  .map .panel > * {
+    --share: 0.5cqi;
+  }
+
+  .map .composer {
+    align-items: center;
+    padding: 10px 16px;
+  }
+
+  .map .composer textarea {
+    flex: 1 1 200px;
+    padding-block: 5px;
+  }
+
+  .map .composer .with {
+    flex: none;
+  }
+}
+
+/* Until a question is opened the map has the room there: of what could be asked next, the first is enough. */
+@media (max-width: 1080px) {
+  .map:has(> .panel[data-home]) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .map .panel[data-home] :is(header, .reading > .go, .reading .go ~ .go) {
+    display: none;
+  }
+}
+
+/* What there is to say of the map is more use than what its flags mean. */
+@media (max-width: 1240px) {
+  .map .keys:has(+ .notice > *) {
+    display: none;
+  }
+}
+
+@media (max-width: 1500px) {
+  .map .keys {
+    gap: 14px;
+  }
+}
+
+/* In a low window what is read has the larger part: the passage it was asked of is a press away, on its page. */
+@media (max-width: 1080px) and (max-height: 760px) {
+  .map:not(:has(> .panel[data-home])) {
+    grid-template-rows: auto fit-content(38%) minmax(0, 1fr);
+  }
+
+  .map .panel .passage mark {
+    display: none;
+  }
+
+  /* The answer comes straight after what was asked, and the way to its page after both. */
+  .map .panel .reading {
+    gap: 16px;
+  }
+
+  .map .panel .reading > .passage {
+    order: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map .q,
+  .map .thread,
+  .map .mark {
+    transition: none;
+  }
+
+  .map .ripple,
+  .map .q[data-pending] .mark {
+    animation: none;
+  }
+}

@@ -1,0 +1,215 @@
+/* In the library's lower left corner, beside the background sound's button and made as it is. */
+.reading-button {
+  display: grid;
+  position: fixed;
+  z-index: 7;
+  bottom: 12px;
+  left: 58px;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: rgb(255 255 255 / 70%);
+  box-shadow: var(--lip);
+  backdrop-filter: blur(14px) saturate(1.6);
+  color: var(--ink);
+  transition: opacity 260ms ease, background-color 140ms ease, color 140ms ease, transform 140ms var(--ease);
+  -webkit-app-region: no-drag;
+}
+
+.reading-button:active {
+  transform: scale(0.97);
+}
+
+.reading-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.reading-button:hover {
+  background: var(--paper);
+}
+
+/* Its card is open: dark, as what is on is elsewhere. */
+.reading-button[aria-expanded="true"] {
+  background: rgb(27 28 32 / 88%);
+  color: #fff;
+}
+
+.reading-button[aria-expanded="true"]:hover {
+  background: rgb(27 28 32 / 78%);
+}
+
+/* While the card is there the library's sheet is not, as while a card asks something: the ground is what lies under
+   it. Out of reach as well as out of sight, once it has gone. */
+.reading-shown .library.sheet {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 260ms ease, visibility 0s linear 260ms;
+}
+
+/* The window is taken hold of along its top by the sheet, when the sheet is there; without it, by this. */
+.reading-shown::before {
+  position: fixed;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 44px;
+  content: "";
+  -webkit-app-region: drag;
+}
+
+/* The card lies on the ground, where the sheet was. It is as wide as its days, and what it says is broken to that.
+   picture.ts draws the same card for the picture that is saved: what is changed here is changed there. */
+.your-reading {
+  --c: 18px;
+  --rule: rgb(27 28 32 / 9%);
+  position: fixed;
+  z-index: 5;
+  top: 48%;
+  /* In the middle by where it is laid, and not by being moved there: it then stands on whole points of the screen, and what is written on it is sharp on a screen of few. */
+  right: 0;
+  left: 0;
+  box-sizing: content-box;
+  width: calc(26 * var(--c) + 1px);
+  margin: 0 auto;
+  padding: 26px 30px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 88%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), var(--float);
+  backdrop-filter: blur(32px) saturate(1.5);
+  color: var(--ink);
+  font: var(--body) / 1.5 var(--sans);
+  /* Until it has been measured, which is before it is first seen: see YourReading. */
+  translate: 0 -50%;
+  transition: opacity 240ms var(--ease), scale 320ms var(--ease);
+  -webkit-app-region: no-drag;
+}
+
+/* It holds the keyboard as it opens, but it is not itself something to press. */
+.your-reading:focus-visible {
+  outline: none;
+}
+
+@starting-style {
+  .your-reading {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .your-reading {
+    transition: opacity 160ms ease;
+  }
+
+  @starting-style {
+    .your-reading {
+      scale: none;
+    }
+  }
+}
+
+/* As high as its button, which is not there while nothing has been counted. */
+.your-reading header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  margin-bottom: 20px;
+}
+
+.your-reading h2 {
+  margin: 0;
+  font-size: var(--lead);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* On the card's white, a button is white with a lip. */
+.your-reading .btn {
+  padding: 5px 12px;
+  background: rgb(255 255 255 / 72%);
+}
+
+.your-reading .btn:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+/* Each month's name stands over the week it begins in. */
+.your-reading .months {
+  position: relative;
+  height: 22px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  line-height: 20px;
+}
+
+.your-reading .months span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+/* The days: week after week from the left, each from its Monday down. */
+.your-reading .days {
+  display: grid;
+  box-sizing: content-box;
+  grid-template-rows: repeat(7, var(--c));
+  grid-auto-columns: var(--c);
+  grid-auto-flow: column;
+  width: calc(26 * var(--c));
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+}
+
+/* A day takes another colour slowly, when the ground becomes another painting. */
+.your-reading .days i {
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background-clip: padding-box;
+  transition: background-color 600ms ease;
+}
+
+/* What it all comes to is written along the days' lower edge, in letters as large as a day's square: the days are
+   what the card shows, and this is said of them. */
+.your-reading .as {
+  margin: 10px 0 2px;
+  font-size: calc(var(--c) - 1px);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+}
+
+/* Two sentences stand on the one line where both fit, and else each begins a line; one that is too long by itself is
+   broken evenly, and no word is left alone at its end. */
+.your-reading .as span {
+  display: inline-block;
+  vertical-align: top;
+  text-wrap: balance;
+}
+
+.your-reading .sum {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.your-reading .saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 16px;
+}
+
+.your-reading .saved p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--small);
+}
+
+.your-reading .alert {
+  margin: 14px 0 0;
+}

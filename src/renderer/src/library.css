@@ -1,0 +1,785 @@
+.library {
+  max-width: 800px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 64px 40px 40px;
+}
+
+/* Over the top of the library the window can be taken hold of, and what scrolls up fades out before the window's own buttons. */
+.library::before {
+  position: fixed;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 44px;
+  background: var(--ground);
+  content: "";
+  mask-image: linear-gradient(#000 70%, transparent);
+  -webkit-app-region: drag;
+}
+
+.library header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  margin-bottom: 20px;
+}
+
+.library h1 {
+  font-size: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 36px;
+}
+
+/* The library's two lists, when there are two: the collections, then the documents. */
+.library h2 {
+  margin: 0 0 8px;
+  font-size: var(--lead);
+  font-weight: 600;
+}
+
+.library .docs + h2 {
+  margin-top: 36px;
+}
+
+.library .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Finding a document by keyword. */
+.library .find {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+/* In front of the field, which frosts whatever is behind it. */
+.library .find svg {
+  position: absolute;
+  z-index: 1;
+  left: 13px;
+  color: var(--ink-2);
+  pointer-events: none;
+}
+
+.library .find .line {
+  padding: 9px 14px 9px 38px;
+}
+
+.library .find input::placeholder {
+  color: var(--ink-2);
+}
+
+/* The system's clear button is blue; here it is the colour of the text. */
+.library .find input::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.library .tally,
+.library .none {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.library .start {
+  padding: 8px 0;
+}
+
+.library .start p {
+  margin-bottom: 16px;
+  font-size: var(--lead);
+}
+
+.library .alert {
+  margin-bottom: 12px;
+}
+
+.library .start .alert {
+  font-size: var(--small);
+}
+
+/* A row for each document: its book, standing small beside its name. */
+.docs {
+  margin: 0 -12px;
+}
+
+.docs .row {
+  display: flex;
+  position: relative;
+  align-items: center;
+  border-radius: var(--round);
+}
+
+.docs .row:hover {
+  background: var(--tint);
+}
+
+.doc {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  text-align: left;
+}
+
+/* What can be done to a document stands where its count was, once the row is pointed at or reached by keyboard. */
+.docs .doings {
+  display: flex;
+  position: absolute;
+  right: 4px;
+  opacity: 0;
+}
+
+.docs .doings .quiet:hover {
+  background: var(--tint-2);
+}
+
+.docs .row:hover .doings,
+.docs .doings:has(:focus-visible) {
+  opacity: 1;
+}
+
+.docs .row:hover .count,
+.docs .row:has(.doings :focus-visible) .count {
+  opacity: 0;
+}
+
+/* The place for them is kept free, so that no name runs under them. */
+.docs .row:has(.doings) .what,
+.docs .row:has(.doings) .broken {
+  margin-right: 148px;
+}
+
+.docs .row:has(.doings) .count:not(.none-yet) {
+  position: absolute;
+  right: 12px;
+}
+
+/* Asked in place of the row, before what was in it goes. */
+.docs .leaving {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: var(--small);
+}
+
+.docs .leaving p {
+  flex: 1;
+  margin-right: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* A book seen from the front: its cover, and the flag of a question standing out of it. */
+.book {
+  position: relative;
+  border-radius: 1px 3px 3px 1px;
+  background: linear-gradient(to right, transparent 3px, rgb(0 0 0 / 16%) 3px 4px, transparent 4px), color-mix(in srgb, white var(--lighter, 0%), var(--cover));
+  box-shadow: 0 0 0 1px rgb(27 28 32 / 10%), 0 1px 2px rgb(27 28 32 / 18%);
+}
+
+.doc .book {
+  flex: none;
+  align-self: flex-start;
+  width: 22px;
+  height: 30px;
+}
+
+.book[data-asked]::after {
+  position: absolute;
+  top: 7px;
+  right: -5px;
+  width: 5px;
+  height: 6px;
+  border-radius: 0 1.5px 1.5px 0;
+  background: var(--flag);
+  box-shadow: 0 0 0 0.5px rgb(27 28 32 / 20%);
+  content: "";
+}
+
+/* A collection: the books it holds, side by side. */
+.doc .books {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 1px;
+  width: 22px;
+  height: 30px;
+}
+
+.doc .books i {
+  flex: 1;
+  height: 100%;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, white var(--lighter, 0%), var(--cover));
+  box-shadow: 0 0 0 0.5px rgb(27 28 32 / 22%);
+}
+
+.doc .books i:nth-child(2n) {
+  height: 84%;
+}
+
+.doc .what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doc .title {
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The PDF a document was made from, under the name the document goes by. */
+.doc .attached {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The address of a page to add, over the list. */
+.library .linking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.library .linking .line {
+  flex: 1;
+}
+
+.library .start .kinds {
+  margin-top: -8px;
+  color: var(--ink-2);
+}
+
+.library .start .ways {
+  display: flex;
+  gap: 8px;
+}
+
+/* Where in a document's text the words were found. */
+.doc .found {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.doc .count {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+.doc.broken {
+  display: block;
+}
+
+.doc.broken .title {
+  color: var(--ink-2);
+}
+
+.doc.broken .why {
+  margin-top: 2px;
+  color: var(--wrong);
+  font-size: var(--small);
+  overflow-wrap: anywhere;
+}
+
+/* Said to a screen reader, and left out of the picture: a count is worth showing once there is something to count. */
+.doc .none-yet {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.docs .naming {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+}
+
+/* Files held over the library: the whole of it is where they land. */
+.library.dropping {
+  background: var(--tint);
+}
+
+.library .drop-here {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: var(--round);
+  background: var(--paper);
+  font-weight: 500;
+}
+
+/* Making a collection: the documents are ticked in the list below. */
+.library .picking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+
+.library .picking p {
+  flex: 1;
+}
+
+.library .picking .tally {
+  margin-right: 8px;
+}
+
+.docs .row .doc.pick {
+  cursor: default;
+}
+
+.doc.pick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+/* The lists fill what the sheet has left, and move within it: the page itself never does. They reach to its edges, so that a row is not cut short and the scrollbar is out of the way of the counts. */
+.library .lists {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: -4px -28px -28px -24px;
+  padding: 4px 28px 28px 24px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+/* A heading with something to press at its end. */
+.library .heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.library .heading h2 {
+  margin: 0;
+}
+
+.library .heading .quiet {
+  margin-right: -12px;
+}
+
+.library .docs + .heading,
+.library .offer + .heading,
+.library .offer + h2 {
+  margin-top: 28px;
+}
+
+/* The way back, in the name of what is open: the same size, and lighter. */
+.library h1 .up {
+  margin-left: -8px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  letter-spacing: inherit;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.library h1 .up:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+
+.library h1 .of {
+  margin-right: 10px;
+  color: var(--ink-2);
+}
+
+/* A topic: its name, then its books as they would stand on a shelf, so that how much there is of it is seen. */
+.topic {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  text-align: left;
+}
+
+.topic .name {
+  flex: 0 1 216px;
+  min-width: 96px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.topic .run {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+  height: 26px;
+  overflow-x: clip;
+}
+
+.topic .run i {
+  position: relative;
+  flex: none;
+  width: 7px;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, white var(--lighter, 0%), var(--cover));
+  box-shadow: 0 0 0 0.5px rgb(27 28 32 / 22%);
+}
+
+.topic .run i[data-asked]::after {
+  position: absolute;
+  top: -4px;
+  left: 1.5px;
+  width: 4px;
+  height: 5px;
+  border-radius: 1px 1px 0 0;
+  background: var(--flag);
+  box-shadow: 0 0 0 0.5px rgb(27 28 32 / 25%);
+  content: "";
+}
+
+.topic .number {
+  flex: none;
+  min-width: 28px;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.docs .row:has(.doings):hover .number,
+.docs .row:has(.doings :focus-visible) .number,
+.docs .row:has(.doings [aria-expanded="true"]) .number {
+  opacity: 0;
+}
+
+/* The books draw back from where the buttons come. */
+.topics .row:has(.doings) .run {
+  margin-right: 120px;
+}
+
+/* Under topics a document can also be moved. */
+.library[data-topics] .docs .row:has(.doings) .what,
+.library[data-topics] .docs .row:has(.doings) .broken {
+  margin-right: 210px;
+}
+
+.docs .naming {
+  min-width: 0;
+}
+
+.docs .naming .asked {
+  flex: 1 1 110px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The system's own list opens from it; closed, it is a field like the others. */
+.docs .naming select.line {
+  flex: 0 1 200px;
+  padding-right: 32px;
+  appearance: none;
+  background: rgb(255 255 255 / 72%) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2355585f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5L7 9.5 11.5 5'/%3E%3C/svg%3E") no-repeat right 11px center;
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+  text-overflow: ellipsis;
+}
+
+.docs .naming select.line:has(~ input.line) {
+  flex-basis: 150px;
+}
+
+.docs .naming select.line ~ input.line {
+  flex: 0 1 180px;
+}
+
+/* Asked once, over the list it is about. */
+.library .offer {
+  margin-bottom: 28px;
+  padding: 16px 20px 18px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+
+.library .offer .lead {
+  margin-bottom: 4px;
+  font-size: var(--lead);
+  font-weight: 600;
+}
+
+.library .offer p {
+  max-width: 62ch;
+}
+
+.library .offer .ways {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.library .sorting {
+  margin-bottom: 20px;
+  color: var(--ink-2);
+}
+
+.library .heading .sorting {
+  flex: 1;
+  margin: 0 0 0 14px;
+}
+
+.library .unsortable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 20px;
+  color: var(--wrong);
+}
+
+.library .unsortable .btn {
+  color: var(--ink);
+}
+
+.docs .doings {
+  align-items: center;
+}
+
+/* A document's book is a button of its own, before the name: it opens the colours the book can have. */
+.of-book {
+  flex: none;
+  align-self: flex-start;
+  padding: 11px 8px 11px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+}
+
+.of-book + .doc {
+  padding-left: 8px;
+}
+
+.of-book .book {
+  display: block;
+  width: 22px;
+  height: 30px;
+  transition: scale 160ms var(--ease);
+}
+
+.of-book:hover .book,
+.of-book[aria-expanded="true"] .book {
+  scale: 1.12;
+}
+
+/* A topic has no one book in its row, so a small one stands with what can be done to it. */
+.of-topic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+}
+
+.of-topic:hover {
+  background: var(--tint-2);
+}
+
+.of-topic i {
+  width: 14px;
+  height: 18px;
+  border-radius: 1px 2px 2px 1px;
+  background: var(--cover);
+  box-shadow: 0 0 0 1px rgb(27 28 32 / 22%);
+}
+
+.docs .doings:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+/* A topic whose books each have their own. */
+.of-topic i.mixed,
+.ring .book.mixed {
+  background: linear-gradient(to right, var(--cover-1) 0 34%, var(--cover-5) 34% 67%, var(--cover-4) 67%);
+}
+
+/* While they are open a press at the top of the window puts them away too, where otherwise the window would take it. */
+:root:has(.ring) .library::before {
+  -webkit-app-region: no-drag;
+}
+
+/* The colours, in a ring round the book that was pressed. */
+.ring {
+  position: fixed;
+  z-index: 8;
+  width: 116px;
+  height: 116px;
+  margin: -58px 0 0 -58px;
+  border-radius: 50%;
+  outline: none;
+}
+
+.ring::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--float);
+  content: "";
+}
+
+/* The colours come out from under this, which reaches almost to where they come to rest: the pointer is still on the book
+   that was pressed, and would otherwise be on each of them as it passes. */
+.ring .middle {
+  position: absolute;
+  z-index: 1;
+  inset: calc(50% - 30px);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.ring .book {
+  width: 22px;
+  height: 30px;
+  transition: background-color 150ms ease;
+}
+
+.ring .pick {
+  position: absolute;
+  top: calc(50% - 9px);
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cover);
+  box-shadow: inset 0 0 0 1px rgb(27 28 32 / 30%);
+  --turn: calc(var(--n) * 30deg - 90deg);
+  translate: calc(cos(var(--turn)) * 43px) calc(sin(var(--turn)) * 43px);
+  transition: scale 160ms var(--ease);
+}
+
+/* It is pressed a little beyond its edge too, up to where the next one begins. */
+.ring .pick::after {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  content: "";
+}
+
+.ring .pick:hover {
+  scale: 1.16;
+}
+
+.ring .pick:active {
+  scale: 1;
+}
+
+.ring .pick[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px rgb(27 28 32 / 16%), 0 0 0 1.5px var(--paper), 0 0 0 3px var(--ink);
+}
+
+.ring .own {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--float);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.ring .own:hover {
+  background: color-mix(in srgb, var(--ink) 8%, var(--paper));
+}
+
+.ring .own[aria-pressed="true"] {
+  box-shadow: var(--float), inset 0 0 0 1.5px var(--ink);
+}
+
+/* They come out of the book to their places, one just after another. */
+@media (prefers-reduced-motion: no-preference) {
+  .ring::before {
+    animation: ring-lie 200ms var(--ease);
+  }
+
+  .ring .pick {
+    animation: ring-out 280ms var(--ease) calc(var(--n) * 9ms) backwards;
+  }
+
+  .ring .own {
+    animation: ring-own 160ms ease 120ms backwards;
+  }
+}
+
+@keyframes ring-lie {
+  from {
+    opacity: 0;
+    scale: 0.55;
+  }
+}
+
+@keyframes ring-out {
+  from {
+    opacity: 0;
+    scale: 0.5;
+    translate: 0 0;
+  }
+}
+
+@keyframes ring-own {
+  from {
+    opacity: 0;
+  }
+}

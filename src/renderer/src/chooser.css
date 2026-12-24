@@ -1,0 +1,305 @@
+/* The card lies on the painting, in the middle of the window. The rest of the window can still be taken hold of along its top. */
+.choosing-ground {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.choosing-ground::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 44px;
+  content: "";
+  -webkit-app-region: drag;
+}
+
+/* What there is to say differs from one AI to the next: the card grows downwards, and the names stay under the pointer.
+   It is in the middle with as much to say as most have, and higher where the window is too low for the one with the most. */
+.chooser.of-ais {
+  align-self: start;
+  margin-top: max(48px, min(50vh - 190px, 100vh - 540px));
+}
+
+/* Clear enough for the colours beneath to come through, and frosted enough for the words to be read on any of them. */
+.chooser {
+  width: 340px;
+  padding: 24px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 42%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), var(--float);
+  backdrop-filter: blur(14px) saturate(1.7);
+  transition: opacity 240ms var(--ease), transform 320ms var(--ease);
+}
+
+/* It holds the keyboard as it opens, but it is not itself something to press. */
+.chooser:focus-visible {
+  outline: none;
+}
+
+@starting-style {
+  .chooser {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.chooser h1 {
+  font-size: var(--lead);
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+
+/* What the app is for, said once, to someone who has just opened it. */
+.chooser .what {
+  margin: 0 0 18px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The AIs' names, more than a switch has room for in one row: two rows in the same ground, each filled by those in it. */
+.ais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin-top: 18px;
+  padding: 2px;
+  border-radius: var(--round);
+  background: var(--tint);
+  box-shadow: var(--lip);
+}
+
+.ais button {
+  flex: 1 0 33%;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.ais button:active {
+  transform: scale(0.97);
+}
+
+.ais button[data-absent] {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.ais button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(27 28 32 / 16%);
+}
+
+/* As tall as the most it has to say, so that the card keeps its size from one AI to the next. */
+.chooser .state {
+  display: grid;
+  align-content: center;
+  min-height: 100px;
+  padding: 14px 0;
+  text-align: center;
+}
+
+.chooser .state code {
+  display: block;
+  margin-top: 6px;
+  font: 500 var(--small) / 1.4 ui-monospace, "SF Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.chooser .state .copy {
+  justify-self: center;
+  margin-top: 12px;
+}
+
+.chooser .state a {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgb(27 28 32 / 35%);
+  text-underline-offset: 3px;
+}
+
+.chooser .state .model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.chooser .state select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  /* The system's own arrow stands hard against the edge. */
+  appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%231b1c20' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center / 12px var(--paper);
+  text-overflow: ellipsis;
+  color: inherit;
+  font: inherit;
+}
+
+.chooser .ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.chooser .ways > :only-child {
+  grid-column: 1 / -1;
+}
+
+.chooser .state .path {
+  text-wrap: balance;
+  margin-top: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Where the library is kept, underlined as the AI's name is in the corner: it is there to be pressed. */
+.chooser .kept {
+  margin-top: 16px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.chooser .kept button {
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgb(27 28 32 / 35%);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chooser .kept button:hover {
+  text-decoration-color: currentcolor;
+}
+
+/* Over a page, which is full of words, it is all but solid, and the page is dimmed. */
+.choosing-here .choosing-ground {
+  background: rgb(27 28 32 / 14%);
+}
+
+.choosing-here .chooser {
+  background: rgb(255 255 255 / 94%);
+}
+
+.choose-here {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* The words stand level with the button, and look the same wherever they are. */
+.choose-here > p.alert.alert {
+  margin: 0;
+  padding: 0;
+  color: var(--wrong);
+  font-size: var(--small);
+  line-height: 20px;
+}
+
+.foot .choose-here {
+  padding: 0 10px 8px;
+}
+
+.explain .choose-here {
+  margin-top: 16px;
+}
+
+.map .panel > .choose-here {
+  padding: 10px 20px 14px;
+}
+
+.map .panel > .choose-here > .btn {
+  margin: 0;
+}
+
+/* The map says it in its own panel, when a question is sent, and Explain under its buttons. In the corner it would be said twice, and lie against the button that sends. */
+body:has(:is(.map, .explain)) .trouble:has(.choose-here) {
+  display: none;
+}
+
+/* While the card is there the library's sheet is not: the painting is what lies under it. */
+.choosing .library.sheet {
+  opacity: 0;
+}
+
+.chooser.of-language .ways {
+  margin-top: 18px;
+}
+
+/* Which AI answers and the language, across from the painting's name and beside the two buttons of the corner: the background sound's, and the one that tells what was read. */
+.painting-name.answers-by {
+  right: auto;
+  left: 96px;
+}
+
+/* Only its name, underlined as the painting's is: it is there to be pressed. */
+.painting-name.answers-by button {
+  margin: 0;
+  padding: 0;
+  border-radius: 2px;
+  text-decoration: underline;
+  text-decoration-color: rgb(27 28 32 / 25%);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
+}
+
+/* Apart from each other as what the painting's own line says is. */
+.painting-name.answers-by button + button {
+  margin-left: 17px;
+}
+
+.painting-name.answers-by button + button::before {
+  position: absolute;
+  height: 18px;
+  margin-left: -9px;
+  border-left: 1px solid rgb(27 28 32 / 22%);
+  content: "";
+}
+
+.painting-name.answers-by button:hover {
+  background: none;
+  text-decoration-color: currentcolor;
+}
+
+/* Above the corner's other names, as it is there only for a while. */
+.painting-name.new-version {
+  right: auto;
+  bottom: 48px;
+  left: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chooser {
+    transition: opacity 160ms ease;
+  }
+
+  @starting-style {
+    .chooser {
+      transform: none;
+    }
+  }
+}

@@ -1,0 +1,174 @@
+/* What floats over the pages, where the reader is looking: the bar at a selection, and an opened highlight. */
+.page-tool {
+  position: absolute;
+  z-index: 3;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+  font-size: var(--small);
+  /* It fades in where it will stay. It is opened many times in a sitting and pressed at once, so it must not move. */
+  transition: opacity 120ms ease;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.page-tool button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.page-tool button:hover {
+  background: var(--tint);
+}
+
+.page-tool button.main {
+  background: var(--ink);
+  color: #fff;
+}
+
+.page-tool button.main:hover {
+  background: var(--ink-hover);
+}
+
+/* Centred on the place it is given: hanging from it, or, when above, standing on it. */
+/* The bar is clear: the lines it lies over can still be made out through it, so the reader keeps their place. */
+.selection-bar {
+  background: rgb(255 255 255 / 76%);
+  backdrop-filter: blur(14px) saturate(1.6);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  transform: translateX(-50%);
+  user-select: none;
+}
+
+.selection-bar.above {
+  transform: translate(-50%, -100%);
+}
+
+.selection-bar .rule {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--line);
+}
+
+.swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+/* A colour to pick: a dot, in a target big enough to press. */
+.page-tool .swatch {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.page-tool .swatch::before {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dot);
+  content: "";
+}
+
+.page-tool .swatch[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink);
+}
+
+.swatch[data-color="rust"] {
+  --dot: var(--dot-rust);
+}
+
+.swatch[data-color="teal"] {
+  --dot: var(--dot-teal);
+}
+
+.swatch[data-color="green"] {
+  --dot: var(--dot-green);
+}
+
+.swatch[data-color="blue"] {
+  --dot: var(--dot-blue);
+}
+
+.swatch[data-color="purple"] {
+  --dot: var(--dot-purple);
+}
+
+.note-card {
+  scroll-margin: 16px;
+  width: 320px;
+  padding: 14px 10px 8px 16px;
+}
+
+.note-card > .alert {
+  margin-top: 6px;
+}
+
+/* Voice input and the colours, then what can be done. */
+.note-card .tools,
+.note-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  color: var(--ink-2);
+}
+
+.note-card .tools {
+  margin-left: -8px;
+}
+
+.note-card .tools .swatches {
+  margin-left: auto;
+}
+
+.note-card .actions {
+  margin-left: -10px;
+}
+
+.note-card .actions .main {
+  margin-left: auto;
+}
+
+/* The reader's own words, written in place. It grows with what is in it. */
+.note-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  field-sizing: content;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.note-field textarea::placeholder {
+  color: var(--ink-2);
+}
+
+.note-field textarea:focus-visible {
+  outline: none;
+}
+
+.note-field .alert {
+  margin-top: 4px;
+}

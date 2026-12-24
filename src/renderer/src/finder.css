@@ -1,0 +1,114 @@
+/* Over the top of the pages, where the eye goes back to after each place. */
+.finder {
+  display: flex;
+  position: absolute;
+  z-index: 6;
+  top: 60px;
+  left: 50%;
+  align-items: center;
+  gap: 4px;
+  width: min(460px, calc(100% - 32px));
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+  translate: -50% 0;
+}
+
+.finder > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.finder input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+/* The caret in it is enough, as it is the one thing here to type in. */
+.finder input:focus-visible {
+  outline: none;
+}
+
+.finder:focus-within {
+  box-shadow: var(--float), 0 0 0 1px var(--ink-2);
+}
+
+.finder input::placeholder {
+  color: var(--ink-2);
+}
+
+.finder .tally {
+  margin-right: 4px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.finder .all {
+  flex: none;
+  padding-inline: 8px;
+  font-size: var(--small);
+}
+
+/* Every place, with the words around it. */
+.finder ol {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  max-height: min(340px, 50vh);
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+  list-style: none;
+}
+
+.finder li {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 54px;
+}
+
+.finder li button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.finder li button:hover {
+  background: var(--ground);
+}
+
+.finder li [aria-current] {
+  background: var(--tint);
+}
+
+.finder li mark {
+  background: var(--passage-open);
+  color: inherit;
+}
+
+.finder .page {
+  flex: none;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}

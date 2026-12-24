@@ -1,0 +1,264 @@
+/* The day's painting in the ground's own squares, under everything. */
+.painting {
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  shape-rendering: crispEdges;
+}
+
+.painting-name {
+  position: fixed;
+  z-index: 2;
+  right: 20px;
+  bottom: 12px;
+  padding: 3px 10px;
+  border-radius: var(--round);
+  background: rgb(255 255 255 / 82%);
+  backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: var(--lip);
+  color: var(--ink-2);
+  font-size: var(--small);
+  white-space: nowrap;
+}
+
+/* How to see the whole of it: said until it has been done once. */
+.painting-name .how-to {
+  margin-right: 8px;
+  padding-right: 8px;
+  border-right: 1px solid rgb(27 28 32 / 22%);
+  color: var(--ink);
+}
+
+.painting-name a {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgb(27 28 32 / 25%);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
+}
+
+.painting-name a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.painting-name a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The list is a sheet of clear paper lying on the squares: what is written on it is always read on white. */
+.library.sheet {
+  position: relative;
+  isolation: isolate;
+}
+
+.library.sheet::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: rgb(255 255 255 / 82%);
+  /* The colours of the squares come through, and not the squares. */
+  backdrop-filter: blur(32px) saturate(1.5);
+  box-shadow: var(--lift);
+  content: "";
+}
+
+.library.sheet::before {
+  background: none;
+  mask-image: none;
+}
+
+/* The sheet is as long as what is written on it, so that the painting has the rest of the window, and never longer than the window. */
+.library.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100vh - 96px);
+  margin: 36px auto 60px;
+  padding: 28px 40px 28px;
+}
+
+.library.sheet::after {
+  border-radius: var(--slip-round);
+}
+
+.library.sheet > :not(.lists) {
+  flex: none;
+}
+
+/* While the ground is held and the painting is there, what lies on the ground gets out of its way. */
+.library.sheet {
+  transition: opacity 260ms ease;
+}
+
+/* Not at once: a short press only lets the painting glance through, and the sheet stays where it is. */
+.painting-shown .library.sheet {
+  opacity: 0;
+  transition-delay: 140ms;
+}
+
+/* So does what stands in the corners. What the painting is called stays, for that is asked while looking at it. */
+.sound-button,
+.answers-by,
+.painting-name button {
+  transition: opacity 260ms ease, background-color 150ms ease, transform 140ms var(--ease);
+}
+
+.painting-shown :is(.sound-button, .reading-button, .answers-by, .painting-name :is(button, .how-to)) {
+  opacity: 0;
+  transition-delay: 140ms;
+}
+
+.painting-shown {
+  user-select: none;
+}
+
+.painting-name {
+  display: flex;
+  align-items: center;
+  /* What stands at the left of the same line keeps its place. */
+  max-width: calc(100vw - 298px);
+}
+
+.painting-name > button {
+  flex: none;
+}
+
+.painting-name > :is(a, .own-name) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1000px) {
+  .painting-name .how-to {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .painting-name .artist {
+    display: none;
+  }
+}
+
+/* Another picture, and what else can be done: each a sign, with room round it to be pressed. */
+.painting-name button {
+  display: flex;
+  margin: -3px -6px -3px 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.painting-name button + button {
+  margin-left: 6px;
+}
+
+.painting-name button:hover,
+.painting-name button[aria-expanded="true"] {
+  background: var(--tint);
+}
+
+.painting-name button:focus-visible,
+.painting-more button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+/* What is behind "More" stands on the label, and grows out of its corner. */
+.painting-more {
+  position: fixed;
+  z-index: 3;
+  right: 20px;
+  bottom: 48px;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 72%);
+  box-shadow: var(--float);
+  backdrop-filter: blur(16px) saturate(1.8);
+  font-size: var(--small);
+  transform-origin: 100% 100%;
+  transition:
+    opacity 140ms ease,
+    transform 180ms var(--ease);
+}
+
+@starting-style {
+  .painting-more {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .painting-more {
+    transition: opacity 140ms ease;
+  }
+
+  @starting-style {
+    .painting-more {
+      transform: none;
+    }
+  }
+}
+
+.painting-more p {
+  margin: 0 0 4px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.painting-more button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.painting-more button:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.painting-more button:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+/* When one painting gives way to another, the ground's own tint goes over to the next one's with the squares. */
+@property --ground {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f3f1ed;
+}
+
+.painting-turning {
+  transition: --ground 1600ms ease;
+}
+
+/* The reader's own picture leads nowhere, so its name is not underlined. */
+.own-name {
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}

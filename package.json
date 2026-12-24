@@ -1,0 +1,60 @@
+{
+  "name": "reading-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A desktop reader that keeps the questions you ask about a paper.",
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "e2e": "npm run fixtures && electron-vite build && playwright test",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "pretest": "npm run fixtures",
+    "pack:win": "node scripts/windows-runtime.mjs && npm run pack -- --win",
+    "pack:mac": "npm run pack -- --mac",
+    "pack": "node scripts/pack.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "onnxruntime-node": "1.30.0"
+  },
+  "devDependencies": {
+    "@electron/asar": "^3.4.1",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@huggingface/transformers": "^4.3.2",
+    "@mozilla/readability": "^0.6.0",
+    "@playwright/test": "^1.66.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "fflate": "^0.8.4",
+    "jsdom": "^31.3.0",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.2",
+    "motion": "^15.0.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@electron/osx-sign": {
+      "isbinaryfile": "^5.0.7"
+    }
+  },
+  "license": "MIT",
+  "author": "The Aristolearning authors",
+  "homepage": "https://aristolearning.app"
+}

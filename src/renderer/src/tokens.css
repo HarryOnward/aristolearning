@@ -1,0 +1,503 @@
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+
+/*
+ * A marked-up working copy: white paper on a warm pale ground, near-black ink, and one colour. Yellow is the
+ * colour of a page flag, and belongs to the reader's questions: the flag, the passage it is about, the flags that
+ * stand out of a book in the library. Nothing else is made yellow, so that it always means the same.
+ */
+:root {
+  --ground: #f3f1ed;
+  --paper: #ffffff;
+  --ink: #1b1c20;
+  --ink-hover: #33353c;
+  --ink-2: #55585f;
+  /*
+   * Ink laid thinly over whatever is beneath, so that the ground's squares are still there under a button:
+   * something pointed at, something pressed or in use. Then a line.
+   */
+  --tint: rgb(27 28 32 / 8%);
+  --tint-2: rgb(27 28 32 / 13%);
+  --line: #dcd9d3;
+
+  /* What a button does to what lies behind it: frosted, so that a line passing under its name does not cross it. */
+  --frost: blur(6px) saturate(1.4);
+  /* The edge of something clear: light caught along the top, and a hairline round it. */
+  --lip: inset 0 1px 0 rgb(255 255 255 / 55%), 0 0 0 1px rgb(27 28 32 / 5%);
+
+  /* Pale, so that it does not speak louder than the print it stands beside; its glued end has the full colour. */
+  --flag: #ffe795;
+  --flag-hover: #ffdf73;
+  --flag-open: #fff1be;
+  /* Where the flag is glued down. */
+  --flag-glue: #f2bb16;
+  /* Round one that is being written on. */
+  --flag-edge: #b88700;
+  --flag-ink-2: #5a4600;
+  --passage: #fff3c4;
+  --passage-open: #ffe58a;
+
+  --wrong: #b3261e;
+
+  /* The system's own face throughout; Plex ships with the app, for systems that have neither. */
+  --serif: ui-serif, "Iowan Old Style", Charter, "Sitka Text", Georgia, "PingFang SC", "Microsoft YaHei", serif;
+  --sans: system-ui, "Segoe UI Variable Text", "Segoe UI", "IBM Plex Sans", sans-serif;
+  --small: 14px;
+  --body: 16px;
+  --lead: 17px;
+  --display: 26px;
+
+  /* Corners: a control, a slip of paper. */
+  --round: 8px;
+  --slip-round: 10px;
+  --lift: 0 0 0 1px rgb(27 28 32 / 8%), 0 12px 32px -16px rgb(27 28 32 / 25%);
+  --float: 0 0 0 1px rgb(27 28 32 / 9%), 0 2px 6px rgb(27 28 32 / 8%), 0 18px 36px -14px rgb(27 28 32 / 32%);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  /* For the page itself, which is large: it sets off gently and settles. */
+  --glide: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* A highlight's colours: as laid over the print (multiplied onto the page), and solid, for a swatch. */
+  --hl-rust: rgb(168 64 28 / 26%);
+  --hl-yellow: rgb(245 200 20 / 42%);
+  --hl-teal: rgb(0 165 175 / 28%);
+  --hl-green: rgb(60 170 90 / 30%);
+  --hl-blue: rgb(50 140 235 / 28%);
+  --hl-purple: rgb(150 100 220 / 28%);
+  --dot-rust: #c4826a;
+  --dot-teal: #2ea3ab;
+  --dot-green: #4fa86a;
+  --dot-blue: #4a90d9;
+  --dot-purple: #9a72d0;
+}
+
+/* The covers a document may have (their names are in covers.ts; cover.ts picks which). Quiet, so that the flags standing out of them are what is seen. */
+:root {
+  --cover-0: #2c3038;
+  --cover-1: #3f5472;
+  --cover-2: #bcc4cf;
+  --cover-3: #fbfbfa;
+  --cover-4: #566b66;
+  --cover-5: #75433f;
+  --cover-6: #5f4a68;
+  --cover-7: #356571;
+  --cover-8: #6c7050;
+  --cover-9: #8b6b55;
+  --cover-10: #c3a0a0;
+  --cover-11: #8ca7c0;
+}
+
+.cover-0 { --cover: var(--cover-0); --on-cover: #f3f4f6; }
+.cover-1 { --cover: var(--cover-1); --on-cover: #f1f5fa; }
+.cover-2 { --cover: var(--cover-2); --on-cover: #1b1c20; }
+.cover-3 { --cover: var(--cover-3); --on-cover: #1b1c20; }
+.cover-4 { --cover: var(--cover-4); --on-cover: #f1f6f4; }
+.cover-5 { --cover: var(--cover-5); --on-cover: #fbf1ef; }
+.cover-6 { --cover: var(--cover-6); --on-cover: #f7f2fa; }
+.cover-7 { --cover: var(--cover-7); --on-cover: #eff7f9; }
+.cover-8 { --cover: var(--cover-8); --on-cover: #ffffff; }
+.cover-9 { --cover: var(--cover-9); --on-cover: #ffffff; }
+.cover-10 { --cover: var(--cover-10); --on-cover: #1b1c20; }
+.cover-11 { --cover: var(--cover-11); --on-cover: #1b1c20; }
+
+/* Books of one topic, told apart. */
+.lift-1 { --lighter: 9%; }
+.lift-2 { --lighter: 18%; }
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* What lies on the ground keeps its own margins: they are not added to the window's height, which would make it scroll. */
+#root {
+  display: flow-root;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--body) / 1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--ink);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: rgb(242 187 22 / 38%);
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.btn {
+  flex: none;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--tint);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: var(--lip);
+  backdrop-filter: var(--frost);
+  transition: background-color 150ms ease, transform 140ms var(--ease);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--tint-2);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  color: var(--ink-2);
+}
+
+/* The one action a screen is for: dark glass, thick enough that white is always read on it. */
+.btn.primary {
+  background: rgb(27 28 32 / 88%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%);
+  color: #fff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: rgb(27 28 32 / 78%);
+}
+
+.btn.primary:disabled {
+  background: var(--tint-2);
+  color: var(--ink-2);
+}
+
+/* A button that is only its picture. */
+.btn.icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.btn.icon:not(.primary) {
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--ink-2);
+}
+
+.btn.icon:not(.primary):hover:not(:disabled) {
+  background: var(--tint);
+  color: var(--ink);
+}
+
+/* Only a name, until it is pointed at. */
+.quiet {
+  flex: none;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.quiet:hover,
+.quiet[aria-expanded="true"] {
+  background: var(--tint);
+}
+
+/* A line of text to type in. */
+.line {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: rgb(255 255 255 / 72%);
+  backdrop-filter: var(--frost);
+  line-height: 20px;
+}
+
+.line:focus-visible {
+  outline-offset: -1px;
+}
+
+/* A choice of views, one of them in use. */
+.views {
+  display: flex;
+  margin-right: 4px;
+  padding: 2px;
+  border-radius: var(--round);
+  background: var(--tint);
+  box-shadow: var(--lip);
+  backdrop-filter: var(--frost);
+}
+
+.views button {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.views .count {
+  margin-left: 5px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.views button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(27 28 32 / 16%);
+  color: var(--ink);
+}
+
+/*
+ * A switch whose thumb slides (Views.tsx): the white under the view that is on is the thumb, which Views.tsx
+ * moves, and not the button's own ground.
+ */
+.views[data-sliding] {
+  position: relative;
+  user-select: none;
+  touch-action: none;
+}
+
+.views-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(27 28 32 / 16%);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.views[data-sliding] button {
+  position: relative;
+  transition: color 150ms ease;
+}
+
+.views[data-sliding] button[aria-pressed="true"] {
+  background: none;
+  box-shadow: none;
+}
+
+/* While the thumb is dragged, the view it is nearest is the one marked. */
+.views[data-held] button {
+  color: var(--ink-2);
+}
+
+.views[data-held] button[data-near] {
+  color: var(--ink);
+}
+
+/* The bar over an open document or collection. The window is moved by it. */
+.bar {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 16px 0 12px;
+  -webkit-app-region: drag;
+}
+
+.bar > * {
+  -webkit-app-region: no-drag;
+}
+
+.bar :is(button, .views) {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* On a Mac the window's own buttons stand at the start of the bar. */
+[data-mac] .bar {
+  padding-left: 84px;
+}
+
+/* What a bar says when there is no room for all of it (fit.ts). First the words that say the same without the rest, */
+.bar .in-short,
+.bar:not([data-tight="0"]) :is(.primary, .views) .in-full {
+  display: none;
+}
+
+.bar:not([data-tight="0"]) :is(.primary, .views) .in-short {
+  display: inline;
+}
+
+/* then the name of where the arrow leads, */
+.bar:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) .where {
+  display: none;
+}
+
+/* then all but the number of the page there is a way back to, */
+.bar:is([data-tight="3"], [data-tight="4"]) .return .in-full {
+  display: none;
+}
+
+.bar:is([data-tight="3"], [data-tight="4"]) .return .in-short {
+  display: inline;
+}
+
+/* and last the room around the words. */
+.bar[data-tight="4"] :is(.quiet, .btn, .views button) {
+  padding-inline: 6px;
+}
+
+/* Half of a laptop's screen, beside another program. */
+@media (max-width: 1000px) {
+  .bar {
+    gap: 2px;
+    padding-right: 10px;
+  }
+
+  .bar .views button {
+    padding-inline: 9px;
+  }
+}
+
+.bar h1 {
+  flex: 1;
+  overflow: hidden;
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity 150ms ease;
+  -webkit-app-region: drag;
+}
+
+.bar h1[data-away] {
+  opacity: 0;
+}
+
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px 7px 8px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+  transition: background-color 150ms ease;
+}
+
+.back:hover {
+  background: var(--tint);
+}
+
+.alert {
+  color: var(--wrong);
+  font-size: var(--small);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgb(27 28 32 / 24%);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(27 28 32 / 44%);
+  background-clip: content-box;
+}
+
+/* For those who listen to the page and do not look at it. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* In place of a screen that could not be drawn. */
+.mishap {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  max-width: 560px;
+  margin: 20vh auto 0;
+  padding: 0 24px;
+}
+
+.mishap h1 {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* Paper a little yellow, for those who read long: a choice behind "Text size". */
+:root[data-paper="warm"] {
+  --ground: #f2eadb;
+  --paper: #fbf5e6;
+  --on-paper: multiply;
+}

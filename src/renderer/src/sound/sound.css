@@ -1,0 +1,312 @@
+/* In the lower left corner of every screen, on whatever lies there. */
+.sound-button {
+  display: grid;
+  position: fixed;
+  z-index: 7;
+  bottom: 12px;
+  left: 20px;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: rgb(255 255 255 / 70%);
+  box-shadow: var(--lip);
+  backdrop-filter: blur(14px) saturate(1.6);
+  color: var(--ink);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease);
+  -webkit-app-region: no-drag;
+}
+
+.sound-button:active {
+  transform: scale(0.97);
+}
+
+.sound-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.sound-button:hover,
+.sound-button[aria-expanded="true"] {
+  background: var(--paper);
+}
+
+/* Something plays: dark, as what is on is elsewhere. */
+.sound-button[data-playing] {
+  background: rgb(27 28 32 / 88%);
+  color: #fff;
+}
+
+.sound-button[data-playing]:hover {
+  background: rgb(27 28 32 / 78%);
+}
+
+/* The panel stands on its button. It is glass: what lies behind it shows as colour, never as shapes that cross its words. */
+.sound,
+.sound-glass {
+  background: rgb(255 255 255 / 46%);
+  backdrop-filter: blur(16px) saturate(1.8);
+}
+
+.sound {
+  position: fixed;
+  z-index: 30;
+  bottom: 50px;
+  left: 20px;
+  width: 356px;
+  max-height: calc(100vh - 62px);
+  padding: 14px 16px 12px;
+  overflow-y: auto;
+  border-radius: 12px;
+  box-shadow: var(--float);
+  font-size: var(--small);
+  -webkit-app-region: no-drag;
+}
+
+/* One blur is enough: what lies on the glass has none of its own. */
+:is(.sound, .sound-strip) :is(.btn, .views, .views *) {
+  backdrop-filter: none;
+}
+
+/* Its picture as it opens and closes (pour.ts). It goes in behind the button. */
+.sound-pour {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  overflow: hidden;
+  font-size: var(--small);
+  pointer-events: none;
+}
+
+.sound-pour > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.sound-strip {
+  overflow: hidden;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* It holds the keyboard as it opens, but it is not itself something to press. */
+.sound:focus-visible {
+  outline: none;
+}
+
+.sound-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sound-top h2 {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--body);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.sound-top .btn {
+  flex: none;
+}
+
+.sound-top .btn:not(.icon) {
+  padding: 5px 10px;
+}
+
+.sound-top .icon {
+  width: 30px;
+  height: 30px;
+}
+
+:is(.sound, .sound-strip) .alert {
+  margin-top: 10px;
+}
+
+.mixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 12px 0 8px;
+}
+
+.mixes li {
+  display: flex;
+  position: relative;
+  max-width: 100%;
+}
+
+.mixes .btn {
+  max-width: 100%;
+  padding: 3px 9px;
+}
+
+.mixes .btn[aria-pressed="true"] {
+  background: var(--tint-2);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+/* On the corner of the mix that was just pressed, so that no mix is moved by it. */
+.mixes .gone {
+  display: grid;
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  right: -7px;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.mixes .gone svg {
+  width: 10px;
+  height: 10px;
+}
+
+.sound-row {
+  display: grid;
+  grid-template-columns: 70px 146px 72px;
+  align-items: center;
+  column-gap: 10px;
+  height: 28px;
+}
+
+.sound-row > span {
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.sound-row[data-on] > span {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.strip {
+  position: relative;
+  height: 20px;
+}
+
+.strip canvas {
+  display: block;
+  width: 146px;
+  height: 20px;
+}
+
+/* The sliders themselves are not seen: what they set is. */
+.sound-row input {
+  position: absolute;
+  inset: -4px 0;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.strip:has(:focus-visible),
+.tone:has(:focus-visible) {
+  border-radius: 3px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* What a sound is like, from one end to the other. */
+.tone {
+  position: relative;
+  height: 24px;
+}
+
+.tone b {
+  display: block;
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.tone i {
+  position: relative;
+  display: block;
+  width: 69px;
+  height: 5px;
+  margin-top: 3px;
+  background: repeating-linear-gradient(to right, #dfe2e6 0 6px, transparent 6px 7px);
+}
+
+.tone i::after {
+  position: absolute;
+  top: -2px;
+  left: calc(var(--at) * 60px);
+  width: 9px;
+  height: 9px;
+  background: var(--c);
+  content: "";
+}
+
+.sound-music {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+
+.sound-music h3 {
+  margin: 0;
+  font-size: var(--small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sound-music .btn {
+  padding: 3px 10px;
+}
+
+.sound-music p {
+  flex: 1;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sound-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.sound-foot p {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.sound-foot .views {
+  margin-right: 0;
+}
+
+.sound-foot .views button {
+  padding: 3px 10px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sound,
+  .sound-glass {
+    background: #fff;
+    backdrop-filter: none;
+  }
+}

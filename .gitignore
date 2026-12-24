@@ -1,0 +1,15 @@
+node_modules/
+out/
+dist/
+.superpowers/
+tests/fixtures/*.pdf
+test-results/
+playwright-report/
+.DS_Store
+*.log
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+THIRD-PARTY-LICENCES.txt
+build/windows-runtime/
+build/models/

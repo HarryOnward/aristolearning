@@ -1,0 +1,129 @@
+/* The page is all there is, under a bar that is the same ground it lies on. */
+.reader {
+  position: relative;
+  display: grid;
+  grid-template: 52px minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+}
+
+.reader .count {
+  margin-left: 8px;
+  color: var(--ink-2);
+  font-weight: 400;
+  /* So that the tenth question does not move the bar. */
+  display: inline-block;
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.reader .problem {
+  max-width: 640px;
+  padding: 40px;
+}
+
+.reader .waiting {
+  padding: 40px;
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+/* Why something on the page could not be done. */
+.reader .problem-strip {
+  position: absolute;
+  z-index: 5;
+  bottom: 16px;
+  left: 24px;
+  padding: 10px 16px;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+/* What was just removed, for as long as it is offered back. */
+.reader .undo-strip {
+  display: flex;
+  position: absolute;
+  z-index: 5;
+  bottom: 24px;
+  left: 50%;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-radius: var(--round);
+  background: var(--ink);
+  box-shadow: var(--float);
+  color: var(--paper);
+  font-size: var(--small);
+  translate: -50% 0;
+  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), translate 160ms cubic-bezier(0.23, 1, 0.32, 1);
+
+  @starting-style {
+    opacity: 0;
+    translate: -50% 8px;
+  }
+}
+
+.reader .undo-strip button {
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  border-radius: calc(var(--round) - 2px);
+  color: inherit;
+  font-weight: 600;
+}
+
+.reader .undo-strip button:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+/* The notebook: a sheet laid over the margin. The page beside it stays as it is. */
+/* What is beside the page is enlarged with it, for whoever needs larger print. */
+.reader :is(.margin, .leaf, .map, .explain) {
+  --small: calc(14px * var(--print));
+  --body: calc(16px * var(--print));
+  --lead: calc(17px * var(--print));
+  font-size: var(--body);
+}
+
+/* What stands in the window's corner does not lie on the buttons at its foot. */
+body:has(> .trouble) .reader .leaf {
+  bottom: 84px;
+}
+
+/* What shares the window with the pages is, though, only as far as the window carries it: in a small one it would be all there is to see. */
+.reader :is(.margin, .leaf) {
+  --small: clamp(14px, 1.1vw, calc(14px * var(--print)));
+  --body: clamp(16px, 1.25vw, calc(16px * var(--print)));
+  --lead: clamp(17px, 1.33vw, calc(17px * var(--print)));
+}
+
+.reader .leaf {
+  position: absolute;
+  z-index: 4;
+  top: 60px;
+  right: 16px;
+  bottom: 16px;
+  width: calc(var(--slip, 440px) - 20px);
+  max-width: calc(100% - 32px);
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+  transition: opacity 150ms ease, translate 200ms var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
+/* Set by the PDF view while a selection is being dragged out of the pages. */
+body.selecting-pages .reader :is(.bar, .leaf, .margin) {
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader :is(.leaf, .undo-strip) {
+    transition: none;
+  }
+}

@@ -1,0 +1,82 @@
+.keys-sheet {
+  width: min(760px, 100vw - 48px);
+  max-height: calc(100vh - 64px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--float);
+  color: var(--ink);
+}
+
+.keys-sheet::backdrop {
+  background: rgb(27 28 32 / 18%);
+}
+
+.keys-sheet > div {
+  columns: 2;
+  column-gap: 40px;
+  padding: 26px 30px 10px;
+}
+
+.keys-sheet > div:focus-visible {
+  outline: none;
+}
+
+.keys-sheet header {
+  position: relative;
+  column-span: all;
+  margin-bottom: 18px;
+}
+
+.keys-sheet header .fold {
+  top: -4px;
+  right: -8px;
+}
+
+.keys-sheet h1 {
+  font-size: var(--lead);
+  font-weight: 600;
+}
+
+.keys-sheet section {
+  break-inside: avoid;
+  margin-bottom: 20px;
+}
+
+.keys-sheet h2 {
+  margin-bottom: 6px;
+  font-size: var(--body);
+  font-weight: 600;
+}
+
+.keys-sheet dl {
+  margin: 0;
+}
+
+.keys-sheet dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+}
+
+.keys-sheet dd {
+  display: flex;
+  flex: none;
+  gap: 5px;
+  margin: 0;
+}
+
+.keys-sheet kbd {
+  min-width: 26px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--tint);
+  font: inherit;
+  font-size: var(--small);
+  line-height: 21px;
+  text-align: center;
+}

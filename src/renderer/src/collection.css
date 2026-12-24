@@ -1,0 +1,164 @@
+.collection {
+  position: relative;
+  display: grid;
+  grid-template: 52px minmax(0, 1fr) / 320px minmax(0, 1fr);
+  height: 100%;
+}
+
+.collection .deleting,
+.collection .naming {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--small);
+}
+
+.collection .naming {
+  max-width: 640px;
+}
+
+.collection .deleting p {
+  margin-right: 8px;
+}
+
+/* What can be done to the collection itself is beside its name, and asking is apart from it. */
+.collection .bar h1 {
+  flex: 0 1 auto;
+  /* Enough of it to tell which collection this is. */
+  min-width: 56px;
+  margin-right: 4px;
+}
+
+.collection .bar .views {
+  margin-left: auto;
+}
+
+/* The documents the questions are put to. Their numbers are what the answers point at. */
+.collection .sources {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 8px 60px 24px;
+}
+
+.collection .sources h2 {
+  margin-bottom: 4px;
+  font-size: var(--body);
+  font-weight: 600;
+}
+
+.collection .sources .alert {
+  padding: 4px 0 8px;
+}
+
+.collection .sources ol {
+  margin-bottom: 12px;
+}
+
+.collection .sources ol li {
+  display: grid;
+  position: relative;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 10px 0;
+}
+
+/* Each document is its book here too, with its number on the cover. */
+.collection .sources .n {
+  height: 38px;
+  color: var(--on-cover);
+  font-size: var(--small);
+  font-weight: 600;
+  line-height: 38px;
+  text-align: center;
+}
+
+.collection .sources .what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.collection .sources .title {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.collection .sources button.title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.collection .sources span.title,
+.collection .sources .about,
+.collection .sources .none {
+  color: var(--ink-2);
+}
+
+.collection .sources .about {
+  margin-top: 2px;
+  font-size: var(--small);
+}
+
+.collection .sources .none {
+  margin-bottom: 16px;
+}
+
+/* What can be done to a document stays out of the way until its row is pointed at or reached by keyboard. */
+.collection .sources li .quiet {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  opacity: 0;
+}
+
+.collection .sources li:hover .quiet,
+.collection .sources li .quiet:focus-visible {
+  opacity: 1;
+}
+
+.collection .adding ul {
+  margin-bottom: 12px;
+}
+
+.collection .adding label {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.collection .adding input {
+  flex: none;
+  accent-color: var(--ink);
+}
+
+.collection .adding .actions {
+  display: flex;
+  gap: 8px;
+}
+
+.collection .asked {
+  min-width: 0;
+  min-height: 0;
+}
+
+.collection .problem,
+.collection .waiting {
+  grid-column: 1 / -1;
+  max-width: 640px;
+  padding: 40px;
+}
+
+.collection .waiting {
+  color: var(--ink-2);
+  font-size: var(--small);
+}

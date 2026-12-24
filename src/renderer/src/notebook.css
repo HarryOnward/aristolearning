@@ -1,0 +1,344 @@
+.notebook {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.notebook > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px 20px;
+}
+
+.notebook > header .views {
+  margin: 0;
+}
+
+.notebook .leaves {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 24px 24px;
+  mask-image: linear-gradient(to top, transparent, #000 18px);
+}
+
+/* The document's own headings carry it: what is under one of them is set in from nothing, and far from the next. */
+.notebook :is(h2, h3) {
+  margin: 0 0 4px;
+  font-size: var(--lead);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.notebook .part {
+  margin-top: 32px;
+}
+
+.notebook h3 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.notebook h3 button:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.notebook .hint {
+  margin-top: 16px;
+  color: var(--ink-2);
+}
+
+/*
+ * Whatever can be written is written where it stands, in the type it is read in. A field shows itself under the pointer
+ * and to whoever is in it, and takes no more room than its words.
+ */
+.notebook .note-field textarea {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+
+.notebook .note-field textarea:hover {
+  background: var(--ground);
+}
+
+.notebook .note-field textarea:focus-visible {
+  background: var(--paper);
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
+}
+
+/* The room beneath a question or a highlight is where a note on it goes: it says so when the reader is there. */
+.notebook .flow .writing[data-empty] textarea::placeholder {
+  color: transparent;
+}
+
+.notebook .flow :is(.asking, .marked):hover > .writing[data-empty] textarea::placeholder,
+.notebook .flow .asking:hover > .of > .writing[data-empty] textarea::placeholder,
+.notebook .flow .writing[data-empty] textarea:focus::placeholder {
+  color: var(--ink-2);
+}
+
+.notebook .writing {
+  position: relative;
+}
+
+/* The microphone, for as long as the reader writes here or is speaking. It lies over what is beneath: nothing makes way for it. */
+.notebook .speak {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  right: -8px;
+  display: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: calc(100% + 16px);
+  padding: 4px;
+  border-radius: var(--round);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.notebook .writing:focus-within .speak,
+.notebook .speak:has(.recording, .voice-model, :disabled) {
+  display: flex;
+}
+
+.notebook ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notebook .flow {
+  margin-top: 10px;
+}
+
+.notebook .flow > li + li {
+  margin-top: 12px;
+}
+
+/* What was asked about an answer is set in beneath it, on the line that its number begins. */
+.notebook .question > ol {
+  margin-left: 20px;
+}
+
+.notebook .question > ol > li > ol ol {
+  margin-left: 0;
+}
+
+.notebook .topline {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.notebook .topline > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.notebook .ask {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  align-items: baseline;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.notebook .ask > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.notebook .ask textarea {
+  font-weight: 600;
+}
+
+.notebook button.ask:hover > span:last-child {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Its number is on the same yellow as its flag. */
+.notebook .num {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 0 4px 4px 0;
+  background: var(--flag);
+  font-size: var(--small);
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* Where it is, at the edge of the sheet for all of them alike; what can be done with it lies over that when the reader is at it. */
+.notebook .side {
+  position: relative;
+  flex: none;
+  min-width: 32px;
+  text-align: right;
+}
+
+.notebook .where {
+  color: var(--ink-2);
+  font-size: var(--small);
+  white-space: nowrap;
+}
+
+.notebook .quietly {
+  position: absolute;
+  top: 0;
+  right: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: var(--small);
+  line-height: 1.6;
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.notebook :is(.asking, .marked):hover > .topline .quietly,
+.notebook .quietly:focus-visible {
+  opacity: 1;
+}
+
+.notebook .quietly:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+
+/* All of it stands under the question's words, not under its number. */
+.notebook .of {
+  margin-left: 38px;
+}
+
+/* The answer in short is the AI's, in the second ink; as the reader puts it, it is theirs, and in the first. */
+.notebook .gist textarea {
+  color: var(--ink-2);
+}
+
+.notebook .gist[data-mine] textarea {
+  color: var(--ink);
+}
+
+.notebook .fixed {
+  font-weight: 600;
+}
+
+/* What the reader said of an answer, on the ground that has everywhere. */
+.notebook .own {
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--passage);
+}
+
+.notebook .own textarea:hover {
+  background: rgb(255 255 255 / 45%);
+}
+
+.notebook .whose {
+  font-weight: 600;
+}
+
+/* A passage here is marked as it is on the page: the same colour, laid over the print. */
+.notebook .passage {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  line-height: 1.6;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.notebook .passage .quote {
+  padding: 2px 3px;
+  border-radius: 2px;
+  background: var(--hl-rust);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.notebook .passage[data-color="yellow"] .quote { background: var(--hl-yellow); }
+.notebook .passage[data-color="teal"] .quote { background: var(--hl-teal); }
+.notebook .passage[data-color="green"] .quote { background: var(--hl-green); }
+.notebook .passage[data-color="blue"] .quote { background: var(--hl-blue); }
+.notebook .passage[data-color="purple"] .quote { background: var(--hl-purple); }
+
+.notebook .another {
+  margin: 32px 0 0 -10px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink-2);
+}
+
+.notebook .another:hover {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.notebook .foot {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 12px 16px 16px;
+}
+
+.notebook .foot .acts {
+  display: flex;
+  gap: 8px;
+}
+
+/* Opened by "Export", over the end of the list. */
+.notebook .export {
+  position: absolute;
+  z-index: 8;
+  right: 16px;
+  bottom: calc(100% - 4px);
+  width: min(340px, calc(100% - 32px));
+  padding: 18px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.notebook .foot .alert {
+  flex-basis: 100%;
+}
+
+/* With one page there is no need to say which. */
+[data-single] .notebook .where {
+  display: none;
+}
