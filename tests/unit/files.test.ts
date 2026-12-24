@@ -17,8 +17,9 @@ describe("a file another program holds for a moment", () => {
     const file = join(dir, "a.json");
     await writeWhole(file, "one");
     await chmod(file, 0o000);
-    setTimeout(() => void chmod(file, 0o644), 60);
+    const letGo = new Promise((done) => setTimeout(done, 60)).then(() => chmod(file, 0o644));
     expect(await readWhole(file)).toBe("one");
+    await letGo; // Windows reads the file at once: without this, it would be let go when it is no longer there.
     const work = vi.fn(async () => "done").mockRejectedValueOnce(refused("EBUSY"));
     expect(await whileHeld(work, async () => {})).toBe("done");
     const missing = vi.fn(async () => Promise.reject(refused("ENOENT")));
