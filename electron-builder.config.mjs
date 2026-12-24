@@ -15,6 +15,8 @@ import { RUNTIME, RUNTIME_DIR } from "./scripts/windows-runtime.mjs";
  * APPLE_API_KEY_ID and APPLE_API_ISSUER as well, Apple also checks it. Without, it is signed only for itself, which is
  * enough to try it: a Mac warns of it when downloaded, and will not let it put a new version in its own place.
  */
+// GitHub hands over a secret that is not there as an empty text, and electron-builder takes that for the path of a certificate.
+for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "CSC_NAME"]) if (!process.env[name]) delete process.env[name];
 const signed = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 // Apple's tool wants the key in a file; where it is handed over as text, it is put in one for as long as the packing takes.
 if (signed && process.env.APPLE_API_KEY_TEXT && !process.env.APPLE_API_KEY) {
