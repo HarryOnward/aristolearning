@@ -41,6 +41,18 @@ jobs:
           path: build/models
           key: models-${{ hashFiles('src/core/speech/model.ts') }}
           enableCrossOsArchive: true
+      # The certificate bears its owner's name, electron-builder prints it, and anybody may read what is printed here.
+      - name: Keep the name on the certificate out of the log
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          test -n "$CERTIFICATE" || exit 0
+          name="$(/usr/bin/openssl pkcs12 -in <(base64 -D <<< "$CERTIFICATE") -passin env:PASSWORD -clcerts -nokeys 2>/dev/null | /usr/bin/openssl x509 -noout -subject -nameopt multiline,utf8,-esc_msb 2>/dev/null | sed -n 's/^ *organizationName *= //p' || true)"
+          test -n "$name" || { echo "The certificate cannot be read: is its password right?"; exit 1; }
+          echo "::add-mask::$name"
       - run: npm run ${{ matrix.pack }}
         env:
           # Empty until there is an Apple certificate: the Mac app is then signed only for itself (see electron-builder.config.mjs).
