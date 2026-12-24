@@ -20,6 +20,7 @@ import { Whereabouts } from "./Whereabouts";
 import { useMap } from "./useMap";
 import { Chevron, Lens } from "./icons";
 import { regain } from "./focus";
+import { holdStill } from "./hold-still";
 import { meaningOf } from "./PageTools";
 import { LETTERS, readerAsksIn } from "../../shared/language";
 import { useFit } from "./fit";
@@ -71,6 +72,8 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
   const visiting = useRef(false);
   const [color, setColor] = useState<HighlightColor>(lastColor);
   const [notebook, setNotebook] = useState(false);
+  /** It has the window to itself, and the pages wait behind it. */
+  const [large, setLarge] = useState(false);
   /** The view the notebook was opened from, to go back to when it is only closed again. */
   const openedFrom = useRef<View | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -397,10 +400,12 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
   useEffect(() => {
     if (!notebook) return;
     // In a field, Escape is about what is being written there.
-    const press = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && !(e.target instanceof Element && e.target.closest("input, textarea, .page-tool")) && closeNotebook.current();
+    const press = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && !(e.target instanceof Element && e.target.closest("input, textarea, .page-tool")) && (large ? holdStill(document.querySelector(".notebook .leaves"), "h3, .topline", () => setLarge(false)) : closeNotebook.current());
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
-  }, [notebook]);
+  }, [notebook, large]);
+  // Whatever takes the reader to a place on the pages has them see it.
+  useEffect(() => setLarge(false), [notebook, goTo, finding]);
   /** A highlight's passage becomes what the next question is about. */
   const askAbout = (noteId: number) => {
     const note = notes.find((n) => n.id === noteId);
@@ -578,7 +583,7 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
         />
       )}
       {record && notebook && (
-        <aside className="leaf" id="notebook" style={{ "--slip": `${slip}px` } as CSSProperties}>
+        <aside className="leaf" id="notebook" data-large={large || undefined} style={{ "--slip": `${slip}px` } as CSSProperties}>
           <Notebook
             notes={notes}
             questions={map.questions}
@@ -595,6 +600,8 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
             onSection={({ page: n, y }) => jump({ page: n, y, top: true })}
             onCopy={() => window.app.doc.copyNotebook(id, sections ?? [])}
             onExport={(what, as) => window.app.doc.export(id, what, as, sections ?? [])}
+            large={large}
+            onLarge={setLarge}
           />
         </aside>
       )}

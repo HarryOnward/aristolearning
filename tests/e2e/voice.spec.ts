@@ -78,5 +78,5 @@ test("speaking into a highlight's note writes the words there, to be read over a
   await expect(card).toHaveCount(0);
   await expect(win.locator('[data-page="1"] .note-flag')).toHaveCount(1);
   await win.getByRole("button", { name: /^Notebook/ }).click();
-  await expect(win.locator("li.marked").getByRole("textbox", { name: "Your note" })).toHaveValue(/^First, Heard /);
+  await expect(win.locator("li.marked .words")).toHaveText(/^First, Heard /);
 });

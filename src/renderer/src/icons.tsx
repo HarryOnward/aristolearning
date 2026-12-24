@@ -52,6 +52,24 @@ export function Close() {
   );
 }
 
+/** Out to two corners. */
+export function Larger() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" {...line}>
+      <path d="M8.5 2.5h3v3M11.5 2.5 8 6M5.5 11.5h-3v-3M2.5 11.5 6 8" />
+    </svg>
+  );
+}
+
+/** Back in from them. */
+export function Smaller() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" {...line}>
+      <path d="M11 6H8V3M8 6l3.75-3.75M3 8h3v3M6 8l-3.75 3.75" />
+    </svg>
+  );
+}
+
 export function Copy() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" {...line}>

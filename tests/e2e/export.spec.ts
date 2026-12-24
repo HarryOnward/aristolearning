@@ -17,6 +17,7 @@ test("what the reader made of a document is saved as a PDF, or in short as Markd
     // Placed, so that there is a short form of the answer.
     await expect(win.getByRole("button", { name: "Why does answer 1 hold?" })).toBeVisible();
     await win.getByRole("button", { name: /^Notebook/ }).click();
+    await win.getByRole("button", { name: "Edit" }).click();
     await win.getByRole("textbox", { name: "Document note" }).fill("Read for the layout.");
     await win.keyboard.press("Escape");
 

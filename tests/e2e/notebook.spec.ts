@@ -1,5 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { resolve } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { launch, tempDir } from "./helpers";
 
 test.describe.configure({ mode: "parallel" });
@@ -46,6 +47,7 @@ for (const [where, width, size] of [["over", 1293, 1.4], ["beside", 1440, 1]] as
     await openNotebook();
 
     // In it: a field to write in, and nothing at all.
+    await win.getByRole("button", { name: "Edit" }).click();
     await win.getByRole("textbox", { name: "Document note" }).click();
     await win.keyboard.type("Kept.");
     const its = (await leaf().boundingBox())!;
@@ -90,6 +92,7 @@ test("opened from the map, and put away by a click on the page, it leaves the re
 test("what is beside enlarged pages is enlarged with them only as far as the window carries it", async () => {
   await open(1293, 1.4);
   await openNotebook();
+  await win.getByRole("button", { name: "Edit" }).click();
   const type = () => leaf().getByRole("textbox").first().evaluate((el) => parseFloat((el.ownerDocument as unknown as { defaultView: { getComputedStyle(e: unknown): { fontSize: string } } }).defaultView.getComputedStyle(el).fontSize));
   if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-notebook-1293.png` });
   expect(await type()).toBeLessThanOrEqual(17);
@@ -98,4 +101,49 @@ test("what is beside enlarged pages is enlarged with them only as far as the win
   await resize(1800);
   if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-notebook-1800.png` });
   expect(await type()).toBeCloseTo(22.4, 1);
+});
+
+test("the reader stays at their line when they begin to edit, are done, and make the notebook large or small", async () => {
+  const from = await tempDir("reading-from-");
+  const parts = Array.from({ length: 30 }, (_, i) => `## Part ${i + 1}\n\nWhat part ${i + 1} says.\n`);
+  await writeFile(join(from, "parts.md"), `# Parts\n\n${parts.join("\n")}`);
+  app = await launch(await tempDir("reading-user-"), { READING_APP_LIBRARY: await tempDir("reading-lib-"), READING_APP_PICK: join(from, "parts.md") });
+  win = await app.firstWindow();
+  await resize(1440);
+  await win.getByRole("button", { name: "Add file" }).click();
+  await win.locator("button.doc").first().click();
+  await expect(win.locator('[data-page="1"] .textLayer')).toContainText("What part 1 says.");
+  const by = (name: string) => win.getByRole("button", { name, exact: true });
+  await openNotebook();
+  await by("Edit").click();
+  await by("Write about another section").click();
+  const abouts = win.getByRole("textbox", { name: "About this section" });
+  await expect(abouts).toHaveCount(30);
+  // Long enough to be fewer lines in a wider sheet; every third is left empty, and is gone when it is read.
+  for (let i = 0; i < 30; i++) if (i % 3) await abouts.nth(i).fill(`What I make of part ${i + 1}. `.repeat(12));
+  await by("Done").click();
+  await expect(win.locator(".leaf .part")).toHaveCount(20);
+  const eighth = win.locator(".leaf").getByRole("button", { name: "Part 14", exact: true });
+  await win.locator(".leaves").evaluate((el) => {
+    const its = el as unknown as { scrollTop: number; getBoundingClientRect(): { top: number }; querySelector(q: string): { getBoundingClientRect(): { top: number } } };
+    its.scrollTop += its.querySelector('[aria-label="Part 14"] h3').getBoundingClientRect().top - its.getBoundingClientRect().top - 20;
+  });
+  const top = async () => (await eighth.boundingBox())!.y - (await win.locator(".leaves").boundingBox())!.y;
+  const was = await top();
+  const shot = async (name: string) => void (process.env["SHOT"] && (await win.waitForTimeout(300), await win.screenshot({ path: `${process.env["SHOT"]}-${name}.png` })));
+  await shot("still-read");
+  for (const name of ["Edit", "Enlarge the notebook", "Done", "Back beside the page"]) {
+    await by(name).click();
+    expect(Math.abs((await top()) - was), name).toBeLessThanOrEqual(1);
+    await shot(`still-${name.split(" ")[0]!.toLowerCase()}`);
+  }
+  // Large, it lies over all of the pages; Escape has it beside them again, and once more puts it away.
+  await by("Enlarge the notebook").click();
+  expect((await leaf().boundingBox())!.width).toBe(1440 - 32);
+  await expect(line().or(win.locator('[data-page="1"]')).first()).toBeHidden();
+  await win.keyboard.press("Escape");
+  await expect(win.locator('[data-page="1"]')).toBeVisible();
+  expect(Math.abs((await top()) - was)).toBeLessThanOrEqual(1);
+  await win.keyboard.press("Escape");
+  await expect(leaf()).toHaveCount(0);
 });

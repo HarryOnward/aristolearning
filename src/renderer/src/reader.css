@@ -117,6 +117,43 @@ body:has(> .trouble) .reader .leaf {
   }
 }
 
+/* Made large, it has all the room under the bar, its words in a column no wider than is good to read. The pages keep their place behind it. */
+.reader .leaf[data-large] {
+  left: 16px;
+  width: auto;
+}
+
+.reader .leaf[data-large] header {
+  grid-template: "name views does" / 1fr auto 1fr;
+}
+
+.reader .leaf[data-large] header .views {
+  grid-area: views;
+}
+
+.reader .leaf[data-large] .does {
+  justify-self: end;
+}
+
+.reader .leaf[data-large] .leaves {
+  padding-inline: max(24px, (100% - 720px) / 2);
+}
+
+/* What is in the window's corner stands on the sheet then, in line with the buttons at its foot. */
+body:has(.leaf[data-large]) .sound-button {
+  bottom: 32px;
+  left: 32px;
+}
+
+body:has(.leaf[data-large]) .sound {
+  bottom: 70px;
+  left: 32px;
+}
+
+.reader:has(> .leaf[data-large]) > :not(.bar, .leaf, .problem-strip, .undo-strip) {
+  visibility: hidden;
+}
+
 /* Set by the PDF view while a selection is being dragged out of the pages. */
 body.selecting-pages .reader :is(.bar, .leaf, .margin) {
   user-select: none;

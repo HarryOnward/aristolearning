@@ -135,6 +135,8 @@ test("highlights and notes: made where the selection is, opened on the page, lis
   await win.getByRole("button", { name: /^Notebook/ }).click();
   const rows = win.locator("li.marked");
   await expect(rows.locator(".quote")).toHaveText(["Alpha page one", "Beta page two"]);
+  await expect(rows.locator(".words")).toHaveText(["My own remark."]);
+  await win.getByRole("button", { name: "Edit" }).click();
   await expect(rows.nth(0).getByRole("textbox", { name: "Your note" })).toHaveValue("");
   await expect(rows.nth(1).getByRole("textbox", { name: "Your note" })).toHaveValue("My own remark.");
   await rows.nth(0).getByRole("textbox", { name: "Your note" }).fill("The first line.");

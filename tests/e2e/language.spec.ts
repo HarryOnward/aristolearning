@@ -62,8 +62,11 @@ test("the language is chosen as the app first opens, kept, and changed from the 
   await shot(win, "reader");
   expect(await english(win)).toEqual([]);
   await win.getByRole("button", { name: /^笔记本/ }).click();
-  await expect(win.getByText("整篇笔记")).toBeVisible();
   await shot(win, "notebook");
+  expect(await english(win)).toEqual([]);
+  await win.getByRole("button", { name: "编辑" }).click();
+  await expect(win.getByText("整篇笔记")).toBeVisible();
+  await shot(win, "notebook-edit");
   expect(await english(win)).toEqual([]);
   await win.getByRole("button", { name: "问题地图" }).click();
   await expect(win.getByRole("region", { name: "你的问题地图" }).or(win.locator(".map")).first()).toBeVisible();

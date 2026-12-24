@@ -187,7 +187,7 @@ describe("highlights and notes", () => {
     await userEvent.click(notebook());
     expect(notebook().getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: /Gamma/ })).toBeTruthy();
-    expect((screen.getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement).value).toBe("Mine.");
+    expect(screen.getByText("Mine.", { selector: ".words" })).toBeTruthy();
     await press("Ask a question");
     expect(screen.queryByRole("button", { name: /Gamma/ })).toBeNull();
     expect(document.activeElement).toBe(await screen.findByPlaceholderText("Ask a question"));
@@ -328,6 +328,27 @@ describe("highlights and notes", () => {
     expect(app.doc.addNote).toHaveBeenCalledExactlyOnceWith("d", { anchor: null, boxes: [], text: "On the whole." });
   });
 
+  it("opens the notebook large when asked to; Escape has it beside the page again, and so does going to a passage", async () => {
+    await open([kept]);
+    const large = () => document.querySelector(".leaf")?.hasAttribute("data-large");
+    await userEvent.click(notebook());
+    expect(large()).toBe(false);
+    await press("Enlarge the notebook");
+    expect(large()).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(large()).toBe(false);
+    await press("Enlarge the notebook");
+    await userEvent.click(screen.getByRole("button", { name: /Gamma/ }));
+    expect(large()).toBe(false);
+    expect(screen.getByTestId("at").textContent).toBe("2@0.7");
+    // Put away while it is large, it is beside the page the next time.
+    await press("Enlarge the notebook");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(large()).toBeUndefined();
+    await userEvent.click(notebook());
+    expect(large()).toBe(false);
+  });
+
   it("gives the keyboard back to the button that opened the notebook when it is closed", async () => {
     await open([kept]);
     await userEvent.click(notebook());
@@ -340,6 +361,7 @@ describe("highlights and notes", () => {
     await press("remove highlight 3");
     await screen.findByRole("status");
     await userEvent.click(notebook());
+    await press("Edit");
     await userEvent.click(screen.getByRole("textbox", { name: "Document note" }));
     await userEvent.keyboard("{Meta>}z{/Meta}");
     expect(app.doc.restoreNote).not.toHaveBeenCalled();
@@ -373,6 +395,7 @@ describe("highlights and notes", () => {
     await userEvent.click(screen.getByRole("button", { name: /Gamma/ }));
     expect(screen.getByTestId("at").textContent).toBe("2@0.7");
 
+    await press("Edit");
     await userEvent.type(screen.getByRole("textbox", { name: "Document note" }), "Read for the method.{Escape}");
     expect(app.doc.addNote).toHaveBeenCalledExactlyOnceWith("d", { anchor: null, boxes: [], text: "Read for the method." });
     await waitFor(() => expect((screen.getByRole("textbox", { name: "Document note" }) as HTMLTextAreaElement).value).toBe("Read for the method."));

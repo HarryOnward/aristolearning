@@ -158,6 +158,7 @@ test("a note half written when the app is closed is there when it is opened agai
   await win.getByRole("button", { name: "Add file" }).click();
   await win.locator("button.doc").first().click();
   await win.getByRole("button", { name: "Notebook" }).click();
+  await win.getByRole("button", { name: "Edit" }).click();
   await win.getByRole("textbox", { name: "Document note" }).fill("A long thought, and then");
   await app.close();
   app = await launch(user, env);
@@ -165,7 +166,7 @@ test("a note half written when the app is closed is there when it is opened agai
     win = await app.firstWindow();
     await win.locator("button.doc").first().click();
     await win.getByRole("button", { name: "Notebook" }).click();
-    await expect(win.getByRole("textbox", { name: "Document note" })).toHaveValue("A long thought, and then");
+    await expect(win.locator(".leaf .words")).toHaveText("A long thought, and then");
   } finally {
     await app.close();
   }

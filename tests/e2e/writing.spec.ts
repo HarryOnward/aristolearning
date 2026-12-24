@@ -31,6 +31,10 @@ test("the notebook follows the document's sections, is written in and changed wh
     await win.getByRole("button", { name: "Library" }).click();
     await notebook(win);
 
+    // It is there to be read, until the reader says that they will write.
+    await expect(win.locator(".leaf").getByRole("textbox")).toHaveCount(0);
+    await win.getByRole("button", { name: "Edit" }).click();
+
     // Sections with nothing in them wait to be asked for.
     await expect(part(win, "What to do")).toHaveCount(0);
     await win.getByRole("button", { name: "Write about another section" }).click();
@@ -43,12 +47,8 @@ test("the notebook follows the document's sections, is written in and changed wh
 
     // The question, its answer in short, and a note on it.
     const asking = win.locator("li.question");
-    await asking.hover();
-    await asking.getByRole("button", { name: "Edit" }).click();
-    await win.keyboard.press("ControlOrMeta+a");
-    await win.keyboard.type("Why so fast?");
+    await asking.getByRole("textbox", { name: "Question" }).fill("Why so fast?");
     await win.keyboard.press("Enter");
-    await expect(asking.getByRole("button", { name: "1 Why so fast?" })).toBeVisible();
     await asking.getByRole("textbox", { name: "Answer in short" }).fill("Little is left over.");
     await win.keyboard.press("Enter");
     // Left by closing the app: it is kept all the same.
@@ -58,11 +58,10 @@ test("the notebook follows the document's sections, is written in and changed wh
     app = await launch(user, env);
     win = await app.firstWindow();
     await notebook(win);
-    await expect(part(win, "What to do").getByRole("textbox", about)).toHaveValue("First this.\nThen that.");
+    await expect(part(win, "What to do").locator(".words")).toHaveText("First this.\nThen that.");
     const again = win.locator("li.question");
     await expect(again.getByRole("button", { name: "1 Why so fast?" })).toBeVisible();
-    await expect(again.getByRole("textbox", { name: "Answer in short" })).toHaveValue("Little is left over.");
-    await expect(again.getByRole("textbox", { name: "Your note" })).toHaveValue("For the talk.");
+    await expect(again.locator(".words")).toHaveText(["Little is left over.", "For the talk."]);
 
     await win.getByRole("button", { name: "Copy as Markdown" }).click();
     await expect(win.getByRole("button", { name: "Copied" })).toBeVisible();
@@ -71,15 +70,14 @@ test("the notebook follows the document's sections, is written in and changed wh
     expect(copied).toContain("## What to do\n\nFirst this.\nThen that.\n");
 
     // Emptied, the question is as it was asked, and the note on the section is gone.
-    await again.hover();
-    await again.getByRole("button", { name: "Edit" }).click();
-    await win.keyboard.press("ControlOrMeta+a");
-    await win.keyboard.press("Backspace");
+    await win.getByRole("button", { name: "Edit" }).click();
+    await again.getByRole("textbox", { name: "Question" }).fill("");
     await win.keyboard.press("Enter");
-    await expect(again.getByRole("button", { name: "1 Why does it grow?" })).toBeVisible();
     await part(win, "What to do").getByRole("textbox", about).fill("");
     await win.keyboard.press("Escape");
     await expect(part(win, "What to do")).toHaveCount(0);
+    await win.getByRole("button", { name: "Done" }).click();
+    await expect(again.getByRole("button", { name: "1 Why does it grow?" })).toBeVisible();
   } finally {
     await app.close();
   }
