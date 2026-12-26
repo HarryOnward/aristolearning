@@ -27,11 +27,15 @@ interface ViewProps {
   onRemoveNote: (id: number) => Promise<void>;
   asked: { n: number; open: boolean }[];
   onOpenAsked: (n: number) => void;
+  /** Told of a press as it comes; what it gives back is done when no second press follows. */
+  onElsewhere: (onAsked: boolean) => (() => void) | undefined;
   onTitleGone: (gone: boolean) => void;
   onPlace: (place: { page: number; y: number }) => void;
   onSections?: (sections: { title: string; page: number; y: number }[]) => void;
   margin: (m: unknown) => ReactNode;
 }
+/** What a press on the pages comes to once no second one has followed it. */
+let pressed: (() => void) | undefined;
 // Pages of 1000 pixels, one under another.
 const margin = { pane: document.createElement("div"), edge: 800, slip: 440, flags: 240, wide: false, narrow: false, down: (p: { page: number; y: number }) => (p.page - 1) * 1000 + p.y * 1000, here: () => ({ page: 1, y: 0.1 }), find: async () => [] };
 vi.mock("../../src/renderer/src/PdfView", () => ({
@@ -52,7 +56,18 @@ vi.mock("../../src/renderer/src/PdfView", () => ({
       <button onClick={() => void p.onEditNote(3, "Changed.").catch(() => {})}>change note 3</button>
       <button onClick={() => void p.onEditNote(9, "Words.")}>write in note 9</button>
       <button onClick={() => void p.onRemoveNote(3)}>remove highlight 3</button>
-      <button onClick={() => p.onOpenAsked(1)}>click passage 1</button>
+      <button
+        onClick={() => {
+          const then = p.onElsewhere(true);
+          p.onOpenAsked(1);
+          then?.();
+        }}
+      >
+        click passage 1
+      </button>
+      <button onClick={() => p.onElsewhere(false)?.()}>click on nothing</button>
+      <button onClick={() => (pressed = p.onElsewhere(false))}>press on nothing</button>
+      <button onClick={() => pressed?.()}>no second press follows</button>
       <button onClick={() => p.onTitleGone(true)}>scroll down</button>
       <button onClick={() => p.onPlace({ page: 5, y: 0.25 })}>read on to page 5</button>
       <button onClick={() => p.onPlace({ page: 2, y: 0.1 })}>look about page 2</button>
@@ -63,6 +78,21 @@ vi.mock("../../src/renderer/src/PdfView", () => ({
       <div data-testid="at">{p.goTo ? `${p.goTo.page}@${p.goTo.y}${p.goTo.top ? " top" : ""}` : ""}</div>
     </div>
   ),
+}));
+// The translation needs pages laid out; here it only asks what a reader can ask from it.
+vi.mock("../../src/renderer/src/Translation", () => ({
+  Translation: (p: { onShow: (at: unknown) => void; onAsk: (about: unknown, quoted: string | null) => void; onMeaning: (about: unknown, term: string) => void }) => {
+    /** As the sheet does: the passage is wanted before the reader, and then asked about. */
+    const there = () => p.onShow({ page: 2, y: BOX.y, seen: { from: BOX.y, to: BOX.y + BOX.h } });
+    return (
+      <aside>
+        <button onClick={() => (there(), p.onAsk(SEL, "“第二句” "))}>ask about words of the translation</button>
+        <button onClick={() => p.onAsk(null, "“没有对应” ")}>ask about words whose passage is not known</button>
+        <button onClick={() => (there(), p.onMeaning(SEL, "正则化"))}>ask what a word of the translation means</button>
+        <button onClick={() => p.onMeaning(null, "正则化")}>ask what a word means whose passage is not known</button>
+      </aside>
+    );
+  },
 }));
 const { Reader } = await import("../../src/renderer/src/Reader");
 
@@ -233,6 +263,58 @@ describe("highlights and notes", () => {
     expect(screen.getByTestId("asked").textContent).toBe("0 open");
   });
 
+  it("begins a question from the translation about the passage it translates, opening with the words selected there", async () => {
+    const app = await open();
+    await press("Translate");
+    await userEvent.click(notebook());
+    await press("ask about words of the translation");
+    // As a question about a passage selected on the page: beside it, the passage marked, the notebook out of the way.
+    const field = (await screen.findByPlaceholderText("Ask about the selection")) as HTMLTextAreaElement;
+    expect(notebook().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("asked").textContent).toBe("0 open");
+    expect(screen.getByTestId("at").textContent).toBe(`2@${BOX.y}`);
+    expect(field.value).toBe("“第二句” ");
+    expect(document.activeElement).toBe(field);
+    await userEvent.keyboard("指什么？{Enter}");
+    expect(app.ask.start.mock.calls[0]![0]).toMatchObject({ anchor: SEL.anchor, boxes: SEL.boxes, question: "“第二句” 指什么？" });
+  });
+
+  it("opens no other question with words of the translation, and one with no passage where none is known", async () => {
+    await open();
+    await press("Translate");
+    await press("ask about words of the translation");
+    expect(((await screen.findByPlaceholderText("Ask about the selection")) as HTMLTextAreaElement).value).toBe("“第二句” ");
+    // The reader thinks better of it, and asks about the passage as they would from the page.
+    await press("ask about it");
+    expect((screen.getByPlaceholderText("Ask about the selection") as HTMLTextAreaElement).value).toBe("");
+    await press("ask about words whose passage is not known");
+    const field = (await screen.findByPlaceholderText("Ask a question")) as HTMLTextAreaElement;
+    expect(field.value).toBe("“没有对应” ");
+    expect(screen.getByTestId("asked").textContent).toBe("");
+    await press("Ask a question");
+    expect((screen.getByPlaceholderText("Ask a question") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("asks at once what a word of the translation means, about the passage it is from", async () => {
+    const app = await open();
+    await press("Translate");
+    await userEvent.click(notebook());
+    await press("ask what a word of the translation means");
+    await waitFor(() => expect(app.ask.start).toHaveBeenCalledTimes(1));
+    expect(app.ask.start.mock.calls[0]![0]).toMatchObject({ anchor: SEL.anchor, boxes: SEL.boxes, question: "What does “正则化” mean here?" });
+    expect(notebook().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("at").textContent).toBe(`2@${BOX.y}`);
+  });
+
+  it("asks what a word of the translation means about the whole document where its passage is not known", async () => {
+    const app = await open();
+    await press("Translate");
+    await press("ask what a word means whose passage is not known");
+    await waitFor(() => expect(app.ask.start).toHaveBeenCalledTimes(1));
+    expect(app.ask.start.mock.calls[0]![0]).toMatchObject({ anchor: null, question: "What does “正则化” mean here?" });
+    expect(app.ask.start.mock.calls[0]![0]).not.toHaveProperty("boxes");
+  });
+
   it("makes a highlight's passage what the next question is about", async () => {
     const app = await open([kept]);
     await press("ask about highlight 3");
@@ -361,8 +443,8 @@ describe("highlights and notes", () => {
     await press("remove highlight 3");
     await screen.findByRole("status");
     await userEvent.click(notebook());
-    await press("Edit");
-    await userEvent.click(screen.getByRole("textbox", { name: "Document note" }));
+    await press("Add note");
+    await userEvent.click(screen.getByRole("textbox", { name: "Your note" }));
     await userEvent.keyboard("{Meta>}z{/Meta}");
     expect(app.doc.restoreNote).not.toHaveBeenCalled();
   });
@@ -395,19 +477,50 @@ describe("highlights and notes", () => {
     await userEvent.click(screen.getByRole("button", { name: /Gamma/ }));
     expect(screen.getByTestId("at").textContent).toBe("2@0.7");
 
-    await press("Edit");
-    await userEvent.type(screen.getByRole("textbox", { name: "Document note" }), "Read for the method.{Escape}");
+    // Where the reader is cannot be told here, so what they write is a note on the whole document.
+    await press("Add note");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your note" }), "Read for the method.");
+    await press("Save");
     expect(app.doc.addNote).toHaveBeenCalledExactlyOnceWith("d", { anchor: null, boxes: [], text: "Read for the method." });
-    await waitFor(() => expect((screen.getByRole("textbox", { name: "Document note" }) as HTMLTextAreaElement).value).toBe("Read for the method."));
+    await waitFor(() => expect(document.querySelector(".whole .words")?.textContent).toBe("Read for the method."));
+    // Short enough to stand as it is: the AI is not asked to set it out.
+    expect(app.doc.setOutNote).not.toHaveBeenCalled();
     // A note on the whole document is not a highlight: nothing more is drawn or counted.
     expect(notebook().textContent).toBe("Notebook1");
 
     await press("Copy as Markdown");
     expect(app.doc.copyNotebook).toHaveBeenCalledExactlyOnceWith("d", []);
 
+    await press("Edit");
     await press("Remove highlight");
     expect(app.doc.removeNote).toHaveBeenCalledExactlyOnceWith("d", 3);
     await waitFor(() => expect(screen.queryByRole("button", { name: /Gamma/ })).toBeNull());
+  });
+
+  it("has the AI that answers set out a longer note written in the notebook, and shows it as it was set out", async () => {
+    const app = await open([kept]);
+    const said = "so pooled is one tube with many knockouts; the sequencing tells which cell got which guide; need to check how they count guides";
+    app.doc.setOutNote.mockImplementationOnce(async (_id, noteId) => ({ id: noteId, anchor: null, boxes: [], text: "Pooled is one tube.\n- Which cell got which guide.", wrote: said, made: "2026-12-18T10:00:00.000Z" }));
+    await userEvent.click(notebook());
+    await press("Add note");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your note" }), said);
+    await press("Save");
+    await waitFor(() => expect(app.doc.setOutNote).toHaveBeenCalledExactlyOnceWith("d", 1, "fake"));
+    expect(await screen.findByText("Set out by the AI.")).toBeTruthy();
+    expect([...document.querySelectorAll(".whole .jotted li")].map((li) => li.textContent)).toEqual(["Which cell got which guide."]);
+  });
+
+  it("keeps a longer note as it was written, and says so, when no AI has been chosen", async () => {
+    const app = await open([kept]);
+    app.providers.list.mockResolvedValue([{ id: "fake", name: "Fake", chosen: false, model: null }]);
+    const said = "so pooled is one tube with many knockouts; the sequencing tells which cell got which guide; need to check how they count guides";
+    await userEvent.click(notebook());
+    await press("Add note");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your note" }), said);
+    await press("Save");
+    expect((await screen.findByRole("alert")).textContent).toBe("Saved as you wrote it. No AI has been chosen yet.");
+    expect(app.doc.setOutNote).not.toHaveBeenCalled();
+    expect(document.querySelector(".whole .words")?.textContent).toBe(said);
   });
 });
 
@@ -482,6 +595,71 @@ describe("the questions at the page's edge", () => {
     expect(flag.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("A letter.")).toBeTruthy();
     expect(screen.getByTestId("asked").textContent).toBe("1 open");
+  });
+
+  it("are folded again by a click on the pages that is on nothing, and a new one that nothing was written in is put away by it", async () => {
+    const { app } = stubApp();
+    app.doc.record.mockResolvedValue(record({ questions: [q] }));
+    app.doc.bytes.mockResolvedValue(new Uint8Array(7));
+    render(<Reader id="d" onBack={() => {}} />);
+    const flag = await screen.findByRole("button", { name: /What is Gamma\?/ });
+    await waitFor(() => expect(screen.getByTestId("asked").textContent).toBe("1"));
+    await userEvent.click(screen.getByRole("button", { name: "click passage 1" }));
+    expect(flag.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "click on nothing" }));
+    expect(flag.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "click on nothing" }));
+    expect(screen.queryByPlaceholderText("Ask a question")).toBeNull();
+    // The button that brought it takes it away again, too.
+    await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    expect(screen.queryByPlaceholderText("Ask a question")).toBeNull();
+  });
+
+  it("are not put away by a press on the pages that came before they were begun or opened", async () => {
+    const { app } = stubApp();
+    app.doc.record.mockResolvedValue(record({ questions: [q] }));
+    app.doc.bytes.mockResolvedValue(new Uint8Array(7));
+    render(<Reader id="d" onBack={() => {}} />);
+    const flag = await screen.findByRole("button", { name: /What is Gamma\?/ });
+    await waitFor(() => expect(screen.getByTestId("asked").textContent).toBe("1"));
+    // A press on nothing, and before it has come to anything the reader begins a question: that question was not what they pressed away from.
+    await userEvent.click(screen.getByRole("button", { name: "press on nothing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    await userEvent.click(screen.getByRole("button", { name: "no second press follows" }));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // The same with that new question open when they pressed, and one that was asked opened since.
+    await userEvent.click(screen.getByRole("button", { name: "press on nothing" }));
+    await userEvent.click(flag);
+    expect(flag.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "no second press follows" }));
+    expect(flag.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("are begun, and none put away, when asking is chosen from under the notebook or from another view: the one begun before could not be seen there", async () => {
+    const { app } = stubApp();
+    app.doc.record.mockResolvedValue(record({ questions: [q] }));
+    app.doc.bytes.mockResolvedValue(new Uint8Array(7));
+    render(<Reader id="d" onBack={() => {}} />);
+    await screen.findByRole("button", { name: /What is Gamma\?/ });
+    const ask = () => userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    await ask();
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // Under the notebook it cannot be seen: asking takes the notebook away and the question is there.
+    await userEvent.click(screen.getByRole("button", { name: /^Notebook/ }));
+    await ask();
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // Nor can it be seen behind another view.
+    await userEvent.click(screen.getByRole("button", { name: "Explain" }));
+    await ask();
+    expect(screen.getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // In sight, the same press puts it away.
+    await ask();
+    expect(screen.queryByPlaceholderText("Ask a question")).toBeNull();
   });
 
   it("are listed in the notebook, which counts them; one chosen there is gone to and opened", async () => {

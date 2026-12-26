@@ -1,6 +1,6 @@
 import { t } from "../shared/i18n";
 import { drawnBriefly, drawnFrom } from "../shared/drawn";
-import { closed } from "../shared/answer";
+import { closed, marks } from "../shared/answer";
 import { askings, briefly, correctedBy, isLong, levelNames, ownAnswer, type Asking } from "../shared/map";
 import { asWritten, noTags } from "./markdown";
 import { entriesOf, inBrief, LONGEST, notebookOf, type Entry } from "../shared/notebook";
@@ -124,7 +124,6 @@ function bySection(rec: Exported, what: What, sections: readonly Section[]): Blo
   const blocks = parts.map((p) => ({
     title: p.section?.title ?? null,
     blocks: [
-      ...p.written.flatMap(passage),
       ...p.items.flatMap((item): Block[] => ("note" in item ? (what !== "summary" || item.note.text.trim() ? passage(item.note) : []) : !has(item.entry) ? [] : what === "notes" ? whole([item.entry], rec.questions, fixes) : [{ is: "tree", items: inShort([item.entry], fixes) }])),
     ],
   }));
@@ -206,6 +205,8 @@ ul.tree p { margin: 0; break-inside: avoid; } ul.tree b { display: block; } ul.t
 /** The same as a page to print. Nothing in it can run, and nothing is loaded from outside it. */
 export function exportHtml(rec: Exported, what: ExportWhat, sections: readonly Section[] = []): string {
   const lines = (text: string) => escapeHtml(text).replace(/\n/g, "<br>");
+  /** An answer's lines, with what it stresses printed as stressed. The reader's own asterisks stand as they wrote them. */
+  const set = (text: string) => marks(lines(text), (words, strong) => (strong ? `<b>${words}</b>` : `<i>${words}</i>`));
   const paragraphs = (text: string) => text.split(/\n\s*\n/).filter((p) => p.trim());
   const mine = (text: string, own?: boolean) => (own ? `<mark>${text}</mark>` : text);
   const tree = (items: Short[]): string => `<ul class="tree">${items.map((s) => `<li><p><b>${escapeHtml(s.question)}</b>${s.own ? `${t("In your own words:")} ` : ""}${mine(escapeHtml(s.answer), s.own)}${s.fixed ? ` <i>(${escapeHtml(correction(s.fixed))})</i>` : ""}</p>${s.note ? `<p class="note"><b>${t("Note:")}</b> ${mine(lines(s.note), true)}</p>` : ""}${s.under.length > 0 ? tree(s.under) : ""}</li>`).join("")}</ul>`;
@@ -218,7 +219,7 @@ export function exportHtml(rec: Exported, what: ExportWhat, sections: readonly S
       case "passage":
         return `<p class="passage"><span class="page">${escapeHtml(t("p. {0}", b.page))}</span><mark${b.color ? ` data-color="${escapeHtml(b.color)}"` : ""}>${escapeHtml(oneLine(b.text))}</mark></p>`;
       case "text":
-        return b.label ? `<p><b>${escapeHtml(b.label)}</b> ${mine(b.own ? lines(b.text.trim()) : escapeHtml(oneLine(b.text)), b.own)}</p>` : paragraphs(b.text).map((p) => `<p>${lines(p.trim())}</p>`).join("");
+        return b.label ? `<p><b>${escapeHtml(b.label)}</b> ${mine(b.own ? lines(b.text.trim()) : escapeHtml(oneLine(b.text)), b.own)}</p>` : paragraphs(b.text).map((p) => `<p>${(b.own ? lines : set)(p.trim())}</p>`).join("");
       case "follow-up":
         return `<p class="follow-up">${escapeHtml(b.text)}</p>`;
       case "points":

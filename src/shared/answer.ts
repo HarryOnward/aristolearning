@@ -54,7 +54,54 @@ const QUOTED = /[“"「『]([^“”"「」『』]{12,400})[”"」』]\s*(?:�
 /** The sentence that is being said at the end of a stretch of text. */
 const saying = (text: string): string => text.split(/(?<=[.!?]\s*)(?=[\p{Lu}“"])|(?<=[。！？])|\n+/u).at(-1)!.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
 
-/** Some AIs mark what they stress with asterisks whatever they are told. */
+/** What an answer stresses, each stretch of it set by `set`: `strong` for what it turns on, otherwise for a word said with weight. */
+export const marks = (text: string, set: (words: string, strong: boolean) => string): string => text.replace(STRONG, (_, strong?: string, stress?: string, under?: string) => set((strong ?? under ?? stress)!, stress === undefined));
+
+/** An answer's words alone, for where they are searched, quoted or put in short: what it stresses is a matter of how it is shown. */
+export const unmarked = (text: string): string => marks(text, (words) => words);
+
+/** Half of a way to a page is not shown while the rest is on its way. */
+const HALF = /\s*\[[^\]]{0,24}$/;
+/** What a line began to stress and has not yet finished: the mark, the words so far, and perhaps half of the mark that ends them. */
+const BEGUN = /(\*\*|(?<![\w*])\*)(?=[^\s*])[^*]*(\*?)$/;
+
+/** An answer that is still being written, as far as it can be shown: what is being stressed is shown stressed from its first word, and half of a mark is not shown at all. Only the line being written can be half done. */
+export function soFar(answer: string): string {
+  const text = answer.replace(HALF, "");
+  const at = text.lastIndexOf("\n") + 1;
+  const line = text.slice(at);
+  // What is stressed and finished is no longer a mark to look for, nor is the mark that ends it half of another.
+  const rest = line.replace(STRONG, (all) => " ".repeat(all.length));
+  const open = BEGUN.exec(rest);
+  if (open) return `${text.slice(0, at)}${line.slice(0, line.length - open[2]!.length).trimEnd()}${open[1]}`;
+  // A mark that nothing has followed yet. After a word an asterisk is a sign of its own.
+  const half = /(?<![\w*])\*{1,2}$/.exec(rest);
+  return text.slice(0, at) + (half ? line.slice(0, half.index) : line);
+}
+
+/** A line of an answer: with the mark it begins with, where it is an item of a list or a step. */
+export interface Line {
+  mark?: string;
+  text: string;
+}
+/** The mark of an item or of a step, which `headed` may have set off as a name. A figure that begins a sentence is neither: "2.6 °C", "1990." */
+const ITEM = /^\s*(?:(–)|(\*\*)?(\d{1,2}[.)])(\*\*)?)\s+(?=\S)/;
+
+/** The lines of a paragraph, each item of a list and each step apart from its mark. What is set in under an item is more of it. */
+export function lines(paragraph: string): Line[] {
+  const out: Line[] = [];
+  for (const line of paragraph.split("\n")) {
+    const m = ITEM.exec(line);
+    const last = out.at(-1);
+    // A number that was stressed together with the step's name is taken out of that: the name stays stressed.
+    if (m) out.push({ mark: m[1] ?? m[3]!, text: `${m[2] && !m[4] ? "**" : ""}${line.slice(m[0].length)}` });
+    else if (last?.mark && /^\s{2,}\S/.test(line)) last.text += ` ${line.trim()}`;
+    else out.push({ text: line });
+  }
+  return out;
+}
+
+/** A stretch of an answer in pieces: what it stresses, and the words around it. */
 function stressed(text: string): Piece[] {
   const out: Piece[] = [];
   let from = 0;
@@ -68,13 +115,29 @@ function stressed(text: string): Piece[] {
   return out;
 }
 
+/** What is stressed stops before a way to a page that was stressed with it, and goes on after it: split by one, its marks would be shown as they were written. */
+const apart = (text: string, sources: boolean): string =>
+  text.replace(STRONG, (all, strong?: string) => {
+    if (strong === undefined || !strong.includes("[")) return all;
+    const set = (s: string) => s.replace(/^(\s*)(\S[\s\S]*?)?(\s*)$/, (_, a: string, words: string | undefined, b: string) => (words ? `${a}**${words}**${b}` : a + b));
+    if (sources) return splitCites(strong).map((p) => ("source" in p ? p.text : set(p.text))).join("");
+    let [out, from] = ["", 0];
+    for (const m of strong.matchAll(PAGES)) {
+      out += set(strong.slice(from, m.index)) + m[0];
+      from = m.index + m[0].length;
+    }
+    return out + set(strong.slice(from));
+  });
+
 /** A paragraph of an answer: its words, with the marks that lead to a page. `sources` is set for a collection's, whose marks name a document too. */
-export function pieces(text: string, sources = false): Piece[] {
+export function pieces(whole: string, sources = false): Piece[] {
+  const text = apart(whole, sources);
   const set = (s: string) => stressed(kept(raised(curly(s))));
   /** What is known of the words a mark follows, to find them on its page. */
   const known = (before: string, all: string): { quote?: string; claim?: string } => {
-    const quote = QUOTED.exec(before)?.[1]?.trim();
-    const claim = quote ? "" : saying(all);
+    // They are looked for on the page, which has no marks of what an answer stresses.
+    const quote = QUOTED.exec(unmarked(before))?.[1]?.trim();
+    const claim = quote ? "" : saying(unmarked(all));
     return quote ? { quote } : claim ? { claim } : {};
   };
   if (sources) {

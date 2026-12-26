@@ -71,7 +71,7 @@ export const createChatGpt = (deps: CliDeps): Provider =>
       signedOut: /not logged in|401 Unauthorized/i,
       status: ["login", "status"],
       models: { ask: ["debug", "models"], read: readModels },
-      put: async (req, { model, read }) => ({ args: args(systemPrompt(req), isSmall(req) ? "low" : "medium", model), input: await wholeMessage(req, { room: ROOM, ...(read ? { read } : {}) }) }),
+      put: async (req, { model, read }) => ({ args: args(systemPrompt(req), isSmall(req) || req.translating ? "low" : "medium", model), input: await wholeMessage(req, { room: ROOM, ...(read ? { read } : {}) }) }),
       hear,
     },
     deps,

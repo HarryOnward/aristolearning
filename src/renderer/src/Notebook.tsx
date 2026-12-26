@@ -2,10 +2,10 @@ import { said, t } from "../../shared/i18n";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { askings, briefly, correctedBy, numbersOf, type Asking } from "../../shared/map";
 import { holds, inBrief, notebookOf, type Entry, type Item } from "../../shared/notebook";
-import { HIGHLIGHT_COLORS } from "../../shared/notes";
+import { HIGHLIGHT_COLORS, worthSettingOut } from "../../shared/notes";
 import { curly } from "../../shared/answer";
 import type { Section } from "../../shared/sections";
-import type { ExportAs, ExportWhat, Mine, Note, PointId, Question } from "../../shared/types";
+import type { ExportAs, ExportWhat, Mine, Note, Place, PointId, Question } from "../../shared/types";
 import { holdStill } from "./hold-still";
 import { Close, Larger, Smaller } from "./icons";
 import { unsavedNotes } from "./left";
@@ -27,6 +27,10 @@ const WITH_HIGHLIGHTS = { ...HOLDS, highlights: t("Your highlights, with the not
 
 type View = "everything" | "questions" | "highlights";
 const VIEW = "notebook shows";
+/** Whether what the reader writes is set out by the AI; theirs to say, and remembered. */
+const TIDY = "notebook tidies";
+/** The note that is being written, where it will stand among the others: the last of its place. */
+const DRAFT = Number.MAX_SAFE_INTEGER;
 const viewLast = (): View => {
   const was = localStorage.getItem(VIEW);
   return was === "questions" || was === "highlights" ? was : "everything";
@@ -50,21 +54,106 @@ function Field(field: ComponentProps<typeof NoteField>) {
   return words ? <p className="words">{words}</p> : null;
 }
 
-/** A place for the reader's own words, as many lines as they like, typed or spoken. The microphone comes with the reader, beneath what they write. */
+/**
+ * A place for the reader's own words on something, as many lines as they like, typed or spoken. The microphone comes
+ * with the reader, beneath what they write. Where there are no words yet nothing waits to be filled in: the reader asks for the place.
+ */
 function Writing({ of, label, placeholder, value, onSave }: { of: string | number; label: string; placeholder: string; value: string; onSave: (text: string) => Promise<void> }) {
   const field = useRef<NoteFieldHandle>(null);
+  const editing = useContext(Editing);
+  const doc = useContext(Reading)?.id;
   const [entered, setEntered] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  if (!useContext(Editing)) return <Field of={of} label={label} placeholder={placeholder} value={value} onSave={onSave} />;
+  useEffect(() => {
+    if (!editing) setAsked(false);
+  }, [editing]);
+  if (!editing) return <Field of={of} label={label} placeholder={placeholder} value={value} onSave={onSave} />;
+  // What was typed and could not be kept is not hidden behind a button.
+  if (value === "" && !asked && !(doc && unsavedNotes(doc)[of]))
+    return (
+      <button className="add" onClick={() => setAsked(true)}>
+        {placeholder}
+      </button>
+    );
   return (
     <div className="writing" data-empty={value === "" || undefined} onFocus={() => setEntered(true)}>
-      <NoteField of={of} ref={field} label={label} placeholder={placeholder} value={value} lines onSave={onSave} />
+      <NoteField of={of} ref={field} label={label} placeholder={placeholder} value={value} autoFocus={asked} lines onSave={onSave} />
       {entered && (
         // The reader stays in the field while they speak: what is said goes where they are writing.
         <div className="speak" onMouseDown={(e) => e.preventDefault()}>
           <VoiceInput disabled={false} onText={(text) => field.current?.append(text)} onError={setProblem} />
         </div>
       )}
+      {problem && (
+        <p className="alert" role="alert">
+          {said(problem)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A note as it is read: its lines, and those that begin with "- " as a list. */
+function Words({ text }: { text: string }) {
+  const blocks: { list: boolean; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const item = /^\s*[-•]\s+(.*)$/.exec(line);
+    const last = blocks.at(-1);
+    if (last && last.list === Boolean(item)) last.lines.push(item ? item[1]! : line);
+    else blocks.push({ list: Boolean(item), lines: [item ? item[1]! : line] });
+  }
+  return (
+    <>
+      {blocks.map(({ list, lines }, i) =>
+        list ? (
+          <ul key={i}>
+            {lines.map((line, j) => (
+              <li key={j}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          lines.join("\n").trim() && (
+            <p key={i} className="words">
+              {lines.join("\n").trim()}
+            </p>
+          )
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * Where a new note is written: room for several lines from the start, typed or spoken as it comes. Looking elsewhere
+ * keeps nothing yet. It is kept by "Save", by Escape, and when the notebook is put away; "Cancel" keeps none of it.
+ */
+function Jot({ of, tidy, onTidy, onSave, onClose }: { of: string; tidy: boolean; onTidy: (on: boolean) => void; onSave: (text: string) => Promise<void>; onClose: () => void }) {
+  const field = useRef<NoteFieldHandle>(null);
+  const here = useRef<HTMLDivElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // In braces: where scrolling answers with a promise, an effect that handed it on would have it taken for what undoes the effect.
+  useEffect(() => {
+    here.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  return (
+    <div className="jot" ref={here}>
+      <NoteField of={of} ref={field} label={t("Your note")} placeholder={t("Write or say it as it comes.")} value="" autoFocus lines stays onSave={onSave} onDone={onClose} />
+      {/* The reader stays in the field while they use what is beneath it. */}
+      <div className="tools" onMouseDown={(e) => e.preventDefault()}>
+        <VoiceInput label={t("Speak")} disabled={false} onText={(text) => field.current?.append(text)} onError={setProblem} />
+        <label className="tidy">
+          <input type="checkbox" checked={tidy} onChange={(e) => onTidy(e.target.checked)} />
+          {t("Tidy with AI")}
+        </label>
+        <span className="gap" />
+        <button className="btn" onClick={() => (field.current?.drop(), onClose())}>
+          {t("Cancel")}
+        </button>
+        <button className="btn primary" onClick={() => void field.current?.commit().then((kept) => kept && onClose())}>
+          {t("Save")}
+        </button>
+      </div>
       {problem && (
         <p className="alert" role="alert">
           {said(problem)}
@@ -157,9 +246,9 @@ const Line = ({ entry, book }: { entry: Entry; book: Book }): ReactNode => (
 /**
  * What the reader asked of one document, marked in it and wrote about it, laid out as the document is: under each of
  * its sections their questions and highlights as they lie in it, what was asked about an answer beneath that answer.
- * It is there to be read when it is opened. Once they choose to edit it they can write on all of it: the document, a
- * section, a question, a highlight; and change how a question and its answer in short are put. None of that is sent
- * to an AI.
+ * It is there to be read when it is opened. "Add note" opens a place to write where they are in the document, and
+ * what is written there stands among what they marked there; an AI sets it out if they want that, and sees nothing
+ * else of theirs. Once they choose to edit they can change all of it, and add a note to a question or a highlight.
  */
 export function Notebook({
   notes,
@@ -168,7 +257,9 @@ export function Notebook({
   pages,
   onOpenQuestion,
   onClose,
+  place,
   onAdd,
+  onSetOut,
   onEdit,
   onRemove,
   onReword,
@@ -188,8 +279,12 @@ export function Notebook({
   pages: Readonly<Record<number, number | null>>;
   onOpenQuestion: (n: number, i: number) => void;
   onClose: () => void;
-  /** Keeps a note on a section, or, with none, on the whole document. */
-  onAdd: (text: string, about?: Section) => Promise<void>;
+  /** Where the reader is in the document; null when that cannot be told. */
+  place: () => Place | null;
+  /** Keeps a note written at a place in the document, or, with none, on the whole of it. */
+  onAdd: (text: string, at?: Place) => Promise<Note>;
+  /** Has the AI set a note out. Rejects when it could not. */
+  onSetOut: (id: number) => Promise<void>;
   onEdit: (id: number, text: string) => Promise<void>;
   onRemove: (id: number) => Promise<void>;
   /** Keeps how the reader puts a question or its answer in short, or their note on it. */
@@ -215,8 +310,12 @@ export function Notebook({
   const leaves = useRef<HTMLDivElement>(null);
   /** The fields come and go between the lines, and the lines get longer or shorter: the reader stays at theirs. */
   const still = (change: () => void) => holdStill(leaves.current, "h3, .topline", change);
-  /** The sections with nothing in them are shown too, to be written about. */
-  const [every, setEvery] = useState(false);
+  /** Where a note is being written: a place in the document, or the whole of it. */
+  const [jot, setJot] = useState<Place | "whole" | null>(null);
+  const [tidy, setTidy] = useState(() => localStorage.getItem(TIDY) !== "no");
+  /** The notes the AI is setting out. */
+  const [settingOut, setSettingOut] = useState<ReadonlySet<number>>(new Set());
+  const doc = useContext(Reading)?.id;
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -225,9 +324,9 @@ export function Notebook({
   reading.current = !editing;
   /** Why the words left last were not kept. Leaving a field for "Done" may fail before the reader is done. */
   const unkept = useRef<string | null>(null);
-  const heard = (kept: Promise<void>) =>
+  const heard = <T,>(kept: Promise<T>): Promise<T> =>
     kept.then(
-      () => void (unkept.current = null),
+      (given) => ((unkept.current = null), given),
       (e: unknown) => {
         unkept.current = message(e);
         if (reading.current) setError(unkept.current);
@@ -239,11 +338,42 @@ export function Notebook({
   const numbers = numbersOf(questions);
   const fixes = correctedBy(askings(questions));
   const book: Book = { numbers, fixed: (id) => numbers.get(fixes.get(id) ?? ""), pages, onOpen: onOpenQuestion, onReword: (...to) => heard(onReword(...to)), onSay: (...to) => heard(onSay(...to)) };
-  const { whole, parts } = notebookOf(view === "highlights" ? [] : questions, view === "questions" ? notes.filter((n) => !n.anchor) : notes, sections ?? []);
-  /** What the reader wrote on whole sections is shown with everything else only. */
+  /** What the reader wrote in the notebook is shown with everything else only. */
   const writing = view === "everything";
-  const shown = parts.filter((p) => (writing ? holds(p) || (editing && every && p.section) : p.items.length > 0));
-  const more = editing && writing && !every && parts.some((p) => p.section && !holds(p));
+  const drafted: Note[] = writing && jot && jot !== "whole" ? [{ id: DRAFT, anchor: null, boxes: [], text: "", at: jot, made: "" }] : [];
+  const { whole, parts } = notebookOf(view === "highlights" ? [] : questions, [...(writing ? notes : view === "questions" ? [] : highlights), ...drafted], sections ?? []);
+  const shown = parts.filter(holds);
+
+  const setOut = async (id: number) => {
+    setSettingOut((now) => new Set(now).add(id));
+    try {
+      await onSetOut(id);
+    } catch (e) {
+      // The note is kept all the same: a reader who sees why the AI failed is not left to think that it was lost.
+      setError(`${t("Saved as you wrote it.")} ${said(message(e))}`);
+    } finally {
+      setSettingOut((now) => new Set([...now].filter((n) => n !== id)));
+    }
+  };
+  /** Opens the place to write, where the reader is. */
+  const begin = () => {
+    const at = place();
+    if (!writing) (localStorage.setItem(VIEW, "everything"), setView("everything"));
+    still(() => setJot(at ?? "whole"));
+  };
+  const keep = async (text: string) => {
+    const note = await heard(onAdd(text, jot && jot !== "whole" ? jot : undefined));
+    if (tidy && worthSettingOut(text)) void setOut(note.id);
+  };
+  const composer = jot && (
+    <Jot
+      of={jot === "whole" ? "new" : `about/${jot.page}/${jot.y}`}
+      tidy={tidy}
+      onTidy={(on) => (localStorage.setItem(TIDY, on ? "yes" : "no"), setTidy(on))}
+      onSave={keep}
+      onClose={() => still(() => setJot(null))}
+    />
+  );
 
   const copy = async () => {
     try {
@@ -258,14 +388,51 @@ export function Notebook({
   };
   const remove = (id: number) => onRemove(id).catch((e: unknown) => setError(message(e)));
 
-  /** What the reader wrote of the whole, or of a section: a field for each note there is, or one for the first. */
-  const written = (these: Note[], first: string | number, label: string, placeholder: string, onFirst: (text: string) => Promise<void>) =>
-    // The first stays the same field when it is kept, so that the reader is not thrown out of it.
-    (these.length > 0 ? these : [null]).map((n, i) => <Writing key={i === 0 ? "first" : n!.id} of={n?.id ?? first} label={label} placeholder={placeholder} value={n?.text ?? ""} onSave={async (text) => heard(n ? (text ? onEdit(n.id, text) : onRemove(n.id)) : text ? onFirst(text) : Promise.resolve())} />);
+  /** A note the reader wrote in the notebook: read, with what the AI did to it; or, while they edit, to be changed or taken away. */
+  const own = (note: Note) => {
+    const words = (doc && unsavedNotes(doc)[note.id]?.trim()) || note.text;
+    return (
+      <div className="topline">
+        <div>
+          {editing ? <Writing of={note.id} label={t("Your note")} placeholder={t("Add a note")} value={note.text} onSave={(text) => heard(text ? onEdit(note.id, text) : onRemove(note.id))} /> : <Words text={words} />}
+          {!editing && settingOut.has(note.id) && (
+            <p className="after" role="status">
+              {t("The AI is setting it out…")}
+            </p>
+          )}
+          {!editing && note.wrote !== undefined && !settingOut.has(note.id) && (
+            <p className="after">
+              {t("Set out by the AI.")}
+              <button className="quietly" onClick={() => void heard(onEdit(note.id, note.wrote!)).catch(() => {})}>
+                {t("Show as I wrote it")}
+              </button>
+            </p>
+          )}
+        </div>
+        <span className="side">
+          {editing ? (
+            <button className="quietly" aria-label={t("Remove note")} onClick={() => void remove(note.id)}>
+              {t("Remove")}
+            </button>
+          ) : (
+            note.at && <span className="where">{t("p. {0}", note.at.page)}</span>
+          )}
+        </span>
+      </div>
+    );
+  };
 
   const row = (item: Item) =>
     "entry" in item ? (
       <Line key={item.entry.asking.id} entry={item.entry} book={book} />
+    ) : item.note.id === DRAFT ? (
+      <li className="jotted" key="jot">
+        {composer}
+      </li>
+    ) : !item.note.anchor ? (
+      <li className="jotted" key={`note ${item.note.id}`}>
+        {own(item.note)}
+      </li>
     ) : (
       <li className="marked" key={`note ${item.note.id}`}>
         <div className="topline">
@@ -302,6 +469,9 @@ export function Notebook({
           onChange={(to) => (localStorage.setItem(VIEW, to), setView(to as View))}
         />
         <div className="does">
+          <button className="btn primary" disabled={jot !== null} onClick={begin}>
+            {t("Add note")}
+          </button>
           <button className="btn" onClick={() => (setError(editing ? unkept.current : null), still(() => setEditing((on) => !on)))}>
             {editing ? t("Done") : t("Edit")}
           </button>
@@ -314,17 +484,22 @@ export function Notebook({
         </div>
       </header>
       <div className="leaves" ref={leaves}>
-        {(editing || whole.length > 0) && (
+        {writing && (whole.length > 0 || jot === "whole") && (
           <div className="whole">
             <h2>{t("Document note")}</h2>
-            {written(whole, "new", t("Document note"), t("A note on the whole document"), onAdd)}
+            {whole.map((note) => (
+              <div className="jotted" key={note.id}>
+                {own(note)}
+              </div>
+            ))}
+            {jot === "whole" && composer}
           </div>
         )}
         {view !== "highlights" && questions.length === 0 && (view === "questions" || notes.length === 0) && <p className="hint">{t("Your questions are listed here as you ask them.")}</p>}
         {view !== "questions" && highlights.length === 0 && (view === "highlights" || questions.length + notes.length === 0) && <p className="hint">{t("Select a passage on the page and choose Highlight.")}</p>}
-        {shown.map(({ section, written: its, items }) => {
+        {shown.map(({ section, items }) => {
           const list = items.length > 0 && <ol className="flow">{items.map(row)}</ol>;
-          if (!section) return <Fragment key="">{its.length > 0 && writing && written(its, "", t("Your note"), t("Add a note"), async () => {})}{list}</Fragment>;
+          if (!section) return <Fragment key="">{list}</Fragment>;
           return (
             <section className="part" key={`${section.page} ${section.y} ${section.title}`} aria-label={section.title}>
               <h3>
@@ -332,16 +507,10 @@ export function Notebook({
                   {section.title}
                 </button>
               </h3>
-              {writing && <div className="about">{written(its, `about/${section.page}/${section.y}`, t("About this section"), t("Write about this section"), (text) => onAdd(text, section))}</div>}
               {list}
             </section>
           );
         })}
-        {more && (
-          <button className="another" onClick={() => setEvery(true)}>
-            {t("Write about another section")}
-          </button>
-        )}
       </div>
       {(error || notes.length + questions.length > 0) && (
         <div className="foot" ref={foot}>

@@ -3,6 +3,9 @@
  * detects the spoken language (it assumes English) nor takes a prompt, so the app does both itself.
  */
 
+import { joined, pieces } from "../../shared/speech";
+import { SILENCE, loudest } from "./transcriber";
+
 /** The language token ("<|zh|>") the model scores highest, given its scores for the first token after the start. */
 export function pickLanguage(scores: ArrayLike<number>, languages: Record<string, number>): string {
   let best = "";
@@ -70,6 +73,48 @@ export async function recogniseWith(hear: (words: readonly string[]) => Promise<
   const plain = await hear([]);
   if (!saysSomething(plain)) return "";
   return isStuck(first) ? unstick(plain) : first;
+}
+
+/**
+ * What was said in a recording of any length, or "" for nothing. The model hears thirty seconds at once, so a longer recording is
+ * heard a piece at a time, each ending where the speaker paused; `hear` runs the model on the piece it is given. (The library can
+ * cut a recording up itself, but it puts what it heard together by the words two pieces share. Told the document's words, every
+ * piece begins with those, and all that was said before the last piece is lost.)
+ */
+export async function recogniseLong(samples: Float32Array, hear: (piece: Float32Array, words: readonly string[]) => Promise<string>, words: readonly string[]): Promise<string> {
+  const said: string[] = [];
+  for (const { from, to } of pieces(samples)) {
+    const piece = samples.subarray(from, to);
+    // A piece of silence, as when the speaker stopped to think for a long while, is not put to the model.
+    if (loudest(piece) >= SILENCE) said.push(await recogniseWith((told) => hear(piece, told), words));
+  }
+  return joined(said);
+}
+
+/** As much of the library's model as hearing once takes: where it hears the sound it is given, before it writes. */
+export interface Hearer {
+  _prepare_encoder_decoder_kwargs_for_generation?: (given: { inputs_tensor: { data: ArrayLike<number> }; model_inputs: Record<string, unknown> }) => Promise<Record<string, unknown>>;
+}
+
+/**
+ * Has a model hear each sound once. The library hears a sound anew for everything it is asked about it, and of every piece two things
+ * are asked: which language it is in, and what it says. Hearing is most of the work, so what the model made of the sound it was last
+ * given is kept, and handed back when it is given the same sound again. (The place this is done in is the library's own and not one
+ * it promises to keep: tests/unit/speech-library.test.ts looks for it. A model without it is left as it is, and hears twice.)
+ */
+export function hearOnce(model: Hearer): void {
+  const hear = model._prepare_encoder_decoder_kwargs_for_generation;
+  if (typeof hear !== "function") return;
+  let last: { sound: Float32Array; made: unknown } | null = null;
+  model._prepare_encoder_decoder_kwargs_for_generation = async (given) => {
+    const sound = given.inputs_tensor.data;
+    if (last && last.sound.length === sound.length && last.sound.every((v, i) => v === sound[i])) return { ...given.model_inputs, encoder_outputs: last.made };
+    last = null;
+    const heard = await hear.call(model, given);
+    // A copy: the array is the library's, to write the next sound into if it likes.
+    last = { sound: Float32Array.from(sound), made: heard["encoder_outputs"] };
+    return heard;
+  };
 }
 
 /** The most the model may write for a recording: nobody says more than this in its time, and a stuck model stops there. */

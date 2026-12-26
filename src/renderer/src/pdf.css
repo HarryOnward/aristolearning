@@ -25,6 +25,12 @@
   translate: var(--shift) 0;
 }
 
+/* Arranged anew for a column the reader opens or puts away beside them, the pages go over to their new place and are
+   enlarged from their corner on the way (see glide.ts), in the time and the way the transition below has. */
+.pdf .pages {
+  transform-origin: 0 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .pdf :is(.pages, .margin) {
     transition: translate 320ms var(--glide);
@@ -66,6 +72,8 @@
 }
 
 .divider:is(:hover, :focus-visible)::before,
+/* The edge of what is open does what the line does, and the line shows it. */
+.pdf:has(.edge:hover) .divider::before,
 body.resizing .divider::before {
   height: 72px;
   opacity: 1;
@@ -145,6 +153,21 @@ body.resizing * {
 
 .pdf .page .mark[data-under] {
   background: none;
+}
+
+/* The passage that the block of the translation is of which the reader points at, or the one they point at here: the
+   same grey on both, there at once and gone at once. Under the reader's own marks. */
+.pdf .page .twins {
+  display: contents;
+}
+
+.pdf .page .twin {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--tint);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* A passage asked about: the flag's colour under the print, and a line beneath it, which no highlight has. Stronger while its question is open. */

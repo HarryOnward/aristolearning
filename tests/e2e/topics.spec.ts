@@ -25,23 +25,30 @@ test("a library is sorted once the reader allows it, changed by hand, and as the
   try {
     let win = await app.firstWindow();
     const topics = () => win.locator(".topics .topic .name");
-    await expect(win.getByRole("group", { name: "Sort into topics" })).toContainText("Fake reads the title and the first lines of each document");
-    await win.getByRole("group", { name: "Sort into topics" }).getByRole("button", { name: "Sort into topics" }).click();
+    await expect(win.getByRole("group", { name: "Let the AI sort" })).toContainText("Fake reads the title and the first lines of each document");
+    await win.getByRole("group", { name: "Let the AI sort" }).getByRole("button", { name: "Let the AI sort" }).click();
     await expect(topics()).toHaveText(["About Cities", "About Money", "All documents"]);
-    // Recent, topics and all: none of it runs out of the sheet.
+    // Recent, folders and all: none of it runs out of the sheet.
     expect(await win.evaluate("(() => { const l = document.querySelector('.lists'); return l.scrollWidth - l.clientWidth; })()")).toBeLessThanOrEqual(0);
 
+    // The reader makes a folder of their own beside the AI's, and moves a document to it out of one of the AI's.
+    await win.getByRole("button", { name: "New folder" }).click();
+    await win.getByRole("textbox", { name: "Name of the new folder" }).fill("Town walls");
+    await win.getByRole("button", { name: "Create" }).click();
+    await expect(topics()).toHaveText(["About Cities", "About Money", "Town walls", "All documents"]);
     await win.getByRole("button", { name: "About Cities, 4 documents" }).click();
     const rows = win.getByRole("list", { name: "Documents" }).locator(".title");
     await expect(rows).toHaveText(["Cities before 12", "Cities before 8", "Cities before 4", "Cities before 0"]);
     await win.locator(".docs .row", { hasText: "Cities before 8" }).hover();
     await win.getByRole("button", { name: "Move Cities before 8" }).click();
-    await win.getByRole("combobox", { name: "Topic" }).selectOption({ label: "New topic…" });
-    await win.getByRole("textbox", { name: "Name of the new topic" }).fill("Town walls");
+    await win.getByRole("combobox", { name: "Folder" }).selectOption({ label: "Town walls" });
     await win.getByRole("button", { name: "Move", exact: true }).click();
     await expect(rows).toHaveCount(3);
+    // The folder the reader named is their own, among those the AI made. (The row has gone before the move is kept: its place was taken by the question.)
+    const whose = async () => Object.fromEntries(JSON.parse(await readFile(join(library, "topics.json"), "utf8")).topics.map((t: { name: string; hand?: true }) => [t.name, t.hand === true]));
+    await expect.poll(whose).toEqual({ "About Cities": false, "About Money": false, "Town walls": true });
 
-    // Reading one and coming back leads to the topic it was opened from; what was read is then on top.
+    // Reading one and coming back leads to the folder it was opened from; what was read is then on top.
     await win.getByText("Cities before 4").click();
     await win.getByRole("button", { name: "Library" }).click();
     await expect(win.getByRole("heading", { level: 1 })).toContainText("About Cities");
@@ -51,11 +58,11 @@ test("a library is sorted once the reader allows it, changed by hand, and as the
 
     await win.locator(".topics .row", { hasText: "Town walls" }).hover();
     await win.getByRole("button", { name: "Merge Town walls" }).click();
-    await win.getByRole("combobox", { name: "Topic" }).selectOption({ label: "About Cities" });
+    await win.getByRole("combobox", { name: "Folder" }).selectOption({ label: "About Cities" });
     await win.getByRole("button", { name: "Merge", exact: true }).click();
     await expect(topics()).toHaveText(["About Cities", "About Money", "All documents"]);
 
-    // The books of a topic have one colour, which the reader changes; one book can have another.
+    // The books of a folder have one colour, which the reader changes; one book can have another.
     const colours = (name: string) => win.getByRole("button", { name }).locator("i").evaluateAll((els) => [...new Set(els.map((e) => /cover-\d+/.exec(e.className)?.[0]))]);
     await expect.poll(() => colours("About Cities, 4 documents")).toHaveLength(1);
     await win.locator(".topics .row", { hasText: "About Cities" }).hover();
@@ -132,9 +139,28 @@ test("a library is sorted once the reader allows it, changed by hand, and as the
     await win.getByRole("button", { name: "Add file" }).click();
     await expect(topics()).toHaveText(["About Cities", "About Money", "About two-pages", "All documents"]);
 
-    await win.getByRole("button", { name: "Show as one list" }).click();
+    // Stopped, the AI's folders are put away, and the reader has none of their own: one list, and the way to have it sort again.
+    await win.getByRole("button", { name: "Stop AI sorting" }).click();
     await expect(win.getByRole("list", { name: "Documents" }).locator(".title")).toHaveCount(17);
-    await expect(win.getByRole("button", { name: "Sort into topics" })).toBeVisible();
+    await expect(win.getByRole("heading", { name: "Folders" })).toHaveCount(0);
+    await expect(win.getByRole("button", { name: "Let the AI sort" })).toBeVisible();
+
+    // Let again, its folders are back. With each of them removed none is in sight, and it is stopped at the documents' heading: what is added next would be sent to it.
+    await win.getByRole("button", { name: "Let the AI sort" }).click();
+    await win.getByRole("group", { name: "Let the AI sort" }).getByRole("button", { name: "Let the AI sort" }).click();
+    await expect(topics()).toHaveText(["About Cities", "About Money", "About two-pages", "All documents"]);
+    for (const name of ["About Cities", "About Money", "About two-pages"]) {
+      await win.locator(".topics .row", { hasText: name }).hover();
+      await win.getByRole("button", { name: `Remove the folder ${name}` }).click();
+      await win.getByRole("button", { name: "Remove folder" }).click();
+      await expect(win.locator(".topics .topic .name", { hasText: name })).toHaveCount(0);
+    }
+    await expect(win.getByRole("heading", { name: "Folders" })).toHaveCount(0);
+    const stop = win.locator(".heading", { hasText: "Documents" }).getByRole("button", { name: "Stop AI sorting" });
+    await expect(stop).toBeVisible();
+    await stop.click();
+    await expect(win.getByRole("button", { name: "Stop AI sorting" })).toHaveCount(0);
+    await expect(win.locator(".heading", { hasText: "Documents" }).getByRole("button", { name: "Let the AI sort" })).toBeVisible();
   } finally {
     await app.close();
   }

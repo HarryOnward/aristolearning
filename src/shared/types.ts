@@ -166,7 +166,7 @@ export interface NoteInput {
   color?: HighlightColor;
   /** Which of the places on its page where these words stand it is, from 0; what the sentence is found by. */
   nth?: number;
-  /** With no passage: where the section begins that it is about. Absent on a note on the whole document. */
+  /** With no passage: where the reader was in the document when they wrote it. Absent on a note on the whole document. */
   at?: Place;
 }
 
@@ -176,9 +176,11 @@ export interface NoteChange {
   color?: HighlightColor;
 }
 
-/** A highlight, a remark, or a highlight with a remark: the reader's own, never sent to an AI. */
+/** A highlight, a remark, or a highlight with a remark: the reader's own. An AI sees its words only when the reader has them set out. */
 export interface Note extends Omit<NoteInput, "nth"> {
   id: number;
+  /** The reader's words as they wrote or said them, where `text` is what an AI set out of them. Absent on every other note. */
+  wrote?: string;
   /** The sentence that a marked word or expression stands in. Absent for a longer passage. */
   sentence?: string;
   /** ISO 8601 time the note was made. */
@@ -216,14 +218,16 @@ export interface DocRecord {
 export type ExportWhat = "notes" | "highlights" | "summary";
 export type ExportAs = "pdf" | "markdown";
 
-/** What some of the library's documents are about. A document is under one topic, or under none yet. */
+/** A folder of the library: documents that belong together. A document is in one folder, or in none. (In the code and on the disk a folder is still called a topic.) */
 export interface Topic {
   id: string;
   name: string;
   /** Its documents, newest first. */
   docs: string[];
-  /** The colour of its books (see covers.ts), or "mixed" when each has one of its own. */
-  cover: number | "mixed";
+  /** The colour of its books (see covers.ts). */
+  cover: number;
+  /** Set on a folder the reader made by hand: the AI adds nothing to it and does not split it. Without it, the AI made it. */
+  hand?: true;
 }
 
 export interface TopicsView {

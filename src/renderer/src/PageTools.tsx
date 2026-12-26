@@ -58,9 +58,10 @@ export const meaningOf = (term: string, asked: Language): string => (isTerm(term
 
 /**
  * What can be done with the passage just selected, offered where the selection is: centred on `at`, and
- * standing on it when `above`, hanging from it otherwise. `color` is the colour used last.
+ * standing on it when `above`, hanging from it otherwise. `color` is the colour used last. Where what is selected
+ * cannot be marked or written on, as in a translation of the page, it is only asked about.
  */
-export function SelectionBar({ at, above, within, color, onHighlight, onNote, onAsk, onMeaning, term = true }: { at: Spot; above: boolean; within?: Span; color: HighlightColor; onHighlight: (color: HighlightColor) => void; onNote: () => void; onAsk: () => void; /** Asks what it means, or for it in simpler words. */ onMeaning?: () => void; /** It is a word or an expression, and not a passage. */ term?: boolean }) {
+export function SelectionBar({ at, above, within, color, onHighlight, onNote, onAsk, onMeaning, term = true }: { at: Spot; above: boolean; within?: Span; color?: HighlightColor; onHighlight?: (color: HighlightColor) => void; onNote?: () => void; onAsk: () => void; /** Asks what it means, or for it in simpler words. */ onMeaning?: () => void; /** It is a word or an expression, and not a passage. */ term?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   useKeptWithin(el, at.left, within, true);
   return (
@@ -74,14 +75,20 @@ export function SelectionBar({ at, above, within, color, onHighlight, onNote, on
           {term ? t("Meaning") : t("Simpler")}
         </button>
       )}
-      <button title={t("Highlight and write a note (N)")} onClick={onNote}>
-        {t("Note")}
-      </button>
-      <span className="rule" aria-hidden="true" />
-      <button title={t("Highlight (H)")} onClick={() => onHighlight(color)}>
-        {t("Highlight")}
-      </button>
-      <Swatches current={color} label={(c) => t("Highlight in {0}", t(c))} onPick={onHighlight} />
+      {onNote && (
+        <button title={t("Highlight and write a note (N)")} onClick={onNote}>
+          {t("Note")}
+        </button>
+      )}
+      {color && onHighlight && (
+        <>
+          <span className="rule" aria-hidden="true" />
+          <button title={t("Highlight (H)")} onClick={() => onHighlight(color)}>
+            {t("Highlight")}
+          </button>
+          <Swatches current={color} label={(c) => t("Highlight in {0}", t(c))} onPick={onHighlight} />
+        </>
+      )}
     </div>
   );
 }

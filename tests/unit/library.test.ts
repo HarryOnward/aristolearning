@@ -350,33 +350,42 @@ describe("Library.dir", () => {
 describe("settings", () => {
   it("starts with no library folder and remembers the one chosen", async () => {
     const file = join(tmp, "nested", "settings.json");
-    expect(await loadSettings(file)).toEqual({ libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {} });
+    expect(await loadSettings(file)).toEqual({ libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {}, translateTo: null });
     await saveSettings(file, { libraryRoot: "/somewhere" });
-    expect(await loadSettings(file)).toEqual({ libraryRoot: "/somewhere", placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {} });
+    expect(await loadSettings(file)).toEqual({ libraryRoot: "/somewhere", placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {}, translateTo: null });
   });
 
   it("changes one setting without losing the others", async () => {
     const file = join(tmp, "settings.json");
     await saveSettings(file, { libraryRoot: "/somewhere" });
     await saveSettings(file, { placeQuestions: false });
-    expect(await loadSettings(file)).toEqual({ libraryRoot: "/somewhere", placeQuestions: false, sortTopics: null, provider: null, asks: null, language: null, models: {} });
+    expect(await loadSettings(file)).toEqual({ libraryRoot: "/somewhere", placeQuestions: false, sortTopics: null, provider: null, asks: null, language: null, models: {}, translateTo: null });
   });
 
   it("keeps each of two choices made at once, and sets a damaged file aside instead of writing over it", async () => {
     const at = join(await mkdtemp(join(tmpdir(), "settings-")), "settings.json");
     await saveSettings(at, { libraryRoot: "/somewhere", placeQuestions: false });
     await Promise.all([saveSettings(at, { sortTopics: true }), saveSettings(at, { provider: "codex" }), saveSettings(at, { asks: "zh" })]);
-    expect(await loadSettings(at)).toEqual({ libraryRoot: "/somewhere", placeQuestions: false, sortTopics: true, provider: "codex", asks: "zh", language: null, models: {} });
+    expect(await loadSettings(at)).toEqual({ libraryRoot: "/somewhere", placeQuestions: false, sortTopics: true, provider: "codex", asks: "zh", language: null, models: {}, translateTo: null });
     await writeFile(at, '{ "libraryRoot": "/some');
     await saveSettings(at, { provider: "codex" });
     expect(await readFile(`${at}.damaged`, "utf8")).toBe('{ "libraryRoot": "/some');
     expect((await loadSettings(at)).provider).toBe("codex");
   });
 
+  it("remembers the language translations are made into, and takes nothing for one that is none", async () => {
+    const file = join(tmp, "settings.json");
+    await saveSettings(file, { translateTo: "ja" });
+    await saveSettings(file, { language: "de" });
+    expect(await loadSettings(file)).toMatchObject({ language: "de", translateTo: "ja" });
+    await writeFile(file, JSON.stringify({ translateTo: "../x" }));
+    expect((await loadSettings(file)).translateTo).toBeNull();
+  });
+
   it("falls back to no library folder when the settings file is unreadable", async () => {
     const file = join(tmp, "settings.json");
     await writeFile(file, "{ nope");
-    expect(await loadSettings(file)).toEqual({ libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {} });
+    expect(await loadSettings(file)).toEqual({ libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {}, translateTo: null });
   });
 
   it("keeps the colour the reader chose for a book, until they leave it to the app again", async () => {

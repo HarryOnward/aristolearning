@@ -169,6 +169,16 @@ Read for the cycle.
     expect(exportHtml(rec, "notes")).toContain("Vec&lt;String&gt; beats a*b*c");
   });
 
+  it("prints what an answer stresses as stressed, and puts no asterisk in what an answer comes to", () => {
+    const rec: Parameters<typeof exportMarkdown>[0] = { title: "T", questions: [{ n: 1, anchor: null, turns: [{ question: "What cuts?", answer: "The **Cas9 <enzyme>** cuts where its guide pairs.\n\nIt is *never* led by the cell.", status: "done", provider: "fake", asked: "" }] }] };
+    const html = exportHtml(rec, "notes");
+    expect(html).toContain("<p>The <b>Cas9 &lt;enzyme&gt;</b> cuts where its guide pairs.</p><p>It is <i>never</i> led by the cell.</p>");
+    expect(exportMarkdown(rec, "notes")).toContain("The **Cas9 \\<enzyme>** cuts where its guide pairs.");
+    // In short it is its first sentence, in words alone.
+    expect(exportMarkdown(rec, "summary")).toContain("The Cas9 \\<enzyme> cuts where its guide pairs.");
+    expect(exportHtml(rec, "summary")).toContain("The Cas9 &lt;enzyme&gt; cuts where its guide pairs.");
+  });
+
   it("names the file after the document, in a way any system takes", () => {
     expect(exportName(REC.title, "notes", "pdf")).toBe("How cold is made, notes.pdf");
     expect(exportName('A/B: "what?" <now>\n|*', "summary", "markdown")).toBe("A B what now, summary.md");

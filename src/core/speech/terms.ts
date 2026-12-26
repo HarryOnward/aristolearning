@@ -5,6 +5,33 @@
 
 /** As many as help. A longer list makes the model slower, and likelier to write a word that was not said. */
 const MOST = 24;
+/** So many of them may be names, when there are other terms to tell as well: the two are told for different reasons, and neither is to crowd the other out. */
+const MOST_NAMES = 14;
+/** The latest words of what was asked and answered that are told. */
+const MOST_SAID = 12;
+
+/** How strange a word is to the speech model: from 0, for one it knows as well as any, to 1, for one it has never met whole. */
+export type Strange = (word: string) => number;
+/** A plain word the model knows better than this, it needs no telling. */
+const STRANGE = 0.4;
+
+/**
+ * Read off the model's own vocabulary: the pieces of words it knows, each with its place. They were learned commonest first,
+ * so a word that is one late piece is an uncommon word, and a word that is no piece at all it puts together from several.
+ * A piece that begins a word is written with "Ġ" before it.
+ */
+export function strangeness(vocabulary: Record<string, number>): Strange {
+  const size = Object.keys(vocabulary).length;
+  return (word) => {
+    const at = vocabulary[`Ġ${word}`] ?? vocabulary[`Ġ${word.toLowerCase()}`];
+    return at === undefined ? 1 : Math.min(1, at / size);
+  };
+}
+
+/** Written as a name is: with a figure in it, or a capital after its first letter. The model does not spell these by itself: "Cas9" it writes "CAS9", or "class nine". */
+const NAMED = /.\p{Lu}|\d/u;
+/** The letters of a DNA or RNA sequence, which nobody says. */
+const SEQUENCE = /^[ACGTUN]{8,}$/;
 /** So much of a long document is looked at, taken evenly from all of it. */
 const MOST_CHARACTERS = 400_000;
 const LONGEST = 4;
@@ -42,7 +69,7 @@ function tokens(stretch: string): Token[] {
   for (const part of stretch.match(/\p{Script=Han}+|[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-'’.][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/gu) ?? []) {
     if (!HAN.test(part)) {
       const key = part.toLowerCase();
-      const fit = key.length > 1 && /\p{L}/u.test(key) && !EVERYDAY.has(key) && !/['’]/.test(key);
+      const fit = key.length > 1 && /\p{L}/u.test(key) && !EVERYDAY.has(key) && !/['’]/.test(key) && !SEQUENCE.test(part);
       out.push({ key, said: part, ends: fit, begins: fit });
     } else
       for (const { segment } of segmenter.segment(part)) {
@@ -61,14 +88,26 @@ function sample(pages: readonly string[]): readonly string[] {
   return pages.length > 20 ? pages.filter((_, i) => Math.floor((i + 1) * keep) > Math.floor(i * keep)) : pages.map((p) => p.slice(0, Math.floor(p.length * keep)));
 }
 
-/** A document's terms, the most telling first. `titles` are its name, or the names of several documents. */
-export function termsIn(titles: readonly string[], pages: readonly string[]): string[] {
+/**
+ * A document's terms, the most telling first. `titles` are its name, or the names of several documents. With `strange`, which
+ * says how well the speech model knows a word, the plain words it knows well are left out: telling it "cells" helps nobody.
+ */
+export function termsIn(titles: readonly string[], pages: readonly string[], strange?: Strange): string[] {
   const found = new Map<string, { count: number; words: number; forms: Map<string, number>; titled: boolean }>();
+  const seen = (key: string, said: string, words: number, titled: boolean) => {
+    const entry = found.get(key) ?? { count: 0, words, forms: new Map<string, number>(), titled: false };
+    entry.count++;
+    entry.titled ||= titled;
+    entry.forms.set(said, (entry.forms.get(said) ?? 0) + 1);
+    found.set(key, entry);
+  };
   const look = (text: string, titled: boolean) => {
     // A word broken over the end of a line is put together again.
     for (const stretch of text.replace(/(\p{Ll})-\n(\p{Ll})/gu, "$1$2").split(/[^\p{L}\p{N}\p{M}\s\-'’.]+|\.(?=\s|$)|\n\s*\n/u)) {
       const line = tokens(stretch);
       for (let i = 0; i < line.length; i++) {
+        // A name is counted where it is part of a longer word too: "Cas9" in "Cas9-expressing".
+        if (line[i]!.said.includes("-")) for (const part of line[i]!.said.split("-")) if (part.length > 1 && NAMED.test(part) && !SEQUENCE.test(part)) seen(part.toLowerCase(), part, 1, titled);
         if (!line[i]!.begins) continue;
         for (let n = 1; n <= LONGEST && i + n <= line.length; n++) {
           const last = line[i + n - 1]!;
@@ -78,18 +117,21 @@ export function termsIn(titles: readonly string[], pages: readonly string[]): st
           const han = HAN.test(last.key);
           const key = some.map((t) => t.key).join(han ? "" : " ");
           if (han ? key.length < 2 || key.length > 8 : key.length < 3 && !/^\p{Lu}+$/u.test(last.said)) continue;
-          const said = some.map((t) => t.said).join(han ? "" : " ");
-          const entry = found.get(key) ?? { count: 0, words: n, forms: new Map<string, number>(), titled: false };
-          entry.count++;
-          entry.titled ||= titled;
-          entry.forms.set(said, (entry.forms.get(said) ?? 0) + 1);
-          found.set(key, entry);
+          seen(key, some.map((t) => t.said).join(han ? "" : " "), n, titled);
         }
       }
     }
   };
   for (const t of titles) look(t, true);
   for (const p of sample(pages)) look(p, false);
+  // Several of a thing are the thing: "sgRNAs" is told as "sgRNA".
+  for (const [key, several] of found) {
+    const one = key.endsWith("s") && key.length > 2 ? found.get(key.slice(0, -1)) : undefined;
+    if (!one || one.words !== several.words) continue;
+    one.count += several.count;
+    one.titled ||= several.titled;
+    found.delete(key);
+  }
 
   /** The form with fewest capitals that is not rare: "Entropy" at a sentence's start is "entropy", and "BLEU" stays. */
   const written = (forms: Map<string, number>) => {
@@ -102,17 +144,22 @@ export function termsIn(titles: readonly string[], pages: readonly string[]): st
     .filter(([, e]) => e.count >= 2 || (e.titled && e.words === 1))
     .map(([key, e]) => {
       const said = written(e.forms);
-      // What has capitals or a hyphen inside it, or is several words, is a term; one plain short word may be any word.
-      const telling = (/.\p{Lu}|\d/u.test(said) ? 1.6 : /^\p{Lu}/u.test(said) ? 1.3 : 1) * (e.words > 1 ? 1.5 : HAN.test(key) ? 1 : Math.min(1.2, 0.5 + key.length / 12)) * (e.titled ? 1.5 : 1);
-      return { key, said, count: e.count, words: e.words, score: Math.log2(1 + e.count) * telling };
+      const named = e.words === 1 && NAMED.test(said);
+      // What has capitals or a hyphen inside it, or is several words, is a term; one plain short word may be any word, and a name is one however short.
+      const telling = (NAMED.test(said) ? 1.6 : /^\p{Lu}/u.test(said) ? 1.3 : 1) * (e.words > 1 ? 1.5 : HAN.test(key) || named ? 1 : Math.min(1.2, 0.5 + key.length / 12)) * (e.titled ? 1.5 : 1);
+      // A plain word by itself is worth telling as far as the model does not know it: not at all, when it knows it well.
+      const how = !strange || named || e.words > 1 || HAN.test(key) ? null : Math.max(...said.split("-").map(strange));
+      const unknown = how === null ? 1 : how < STRANGE ? 0 : 0.6 + how;
+      return { key, said, named, count: e.count, words: e.words, score: Math.log2(1 + e.count) * telling * unknown };
     })
+    .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1));
 
   const count = new Map(ranked.map((r) => [r.key, r.count]));
   const inside = (small: string, big: string) => (HAN.test(big) ? big.includes(small) : ` ${big} `.includes(` ${small} `));
   const out: typeof ranked = [];
   for (const r of ranked) {
-    if (out.length === MOST) break;
+    if (out.length === 4 * MOST) break;
     // A term is listed once: not also as a part of itself, unless the part stands alone as often as not; nor with words that only happen to follow it.
     if (out.some((o) => (inside(r.key, o.key) && o.count >= r.count * 0.5) || (inside(o.key, r.key) && r.count < o.count * 0.5))) continue;
     const parts = out.findIndex((o) => inside(o.key, r.key) && count.get(r.key)! >= o.count * 0.5);
@@ -122,5 +169,45 @@ export function termsIn(titles: readonly string[], pages: readonly string[]): st
       out.splice(0, out.length, ...kept);
     } else out.push(r);
   }
-  return out.map((r) => r.said);
+  // Names and other terms each have their share of the list, and what one leaves the other may have.
+  const names = out.filter((r) => r.named);
+  const others = out.filter((r) => !r.named);
+  const some = Math.max(MOST_NAMES, MOST - others.length);
+  const chosen = new Set([...names.slice(0, some), ...others.slice(0, MOST - Math.min(names.length, some))]);
+  return out.filter((r) => chosen.has(r)).map((r) => r.said);
+}
+
+/**
+ * The names and the uncommon words in what was just asked and answered, the latest first: they are what a reader is likeliest
+ * to say next. Without `strange` only the names can be told from the rest.
+ */
+/**
+ * A way of making out documents' terms that keeps the last ones it made: they are asked for again with every stretch the reader speaks,
+ * and making them out of a long document takes a moment in which nothing else is done. They are made out anew whenever a name, a word of
+ * a page or what the model knows is not as it was.
+ */
+export function remembered(make: typeof termsIn = termsIn): typeof termsIn {
+  let last: { titles: readonly string[]; pages: readonly string[]; strange: Strange | undefined; terms: string[] } | undefined;
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((s, i) => s === b[i]);
+  return (titles, pages, strange) => {
+    if (!last || last.strange !== strange || !same(last.titles, titles) || !same(last.pages, pages)) last = { titles, pages, strange, terms: make(titles, pages, strange) };
+    return last.terms;
+  };
+}
+
+export function wordsIn(said: string, strange?: Strange): string[] {
+  const out = new Map<string, string>();
+  const all = tokens(said.replace(/[^\p{L}\p{N}\p{M}\s\-'’.]+|\.(?=\s|$)/gu, " ")).filter((t) => t.begins && !HAN.test(t.key));
+  for (const t of all.reverse()) {
+    if (out.size === MOST_SAID) break;
+    if (!out.has(t.key) && (NAMED.test(t.said) || (strange !== undefined && strange(t.said) >= STRANGE))) out.set(t.key, t.said);
+  }
+  return [...out.values()];
+}
+
+/** What the model is told: the words of what was just said, then the document's own, each once. Of a list too long for it, the model is given the beginning. */
+export function told(said: readonly string[], terms: readonly string[]): string[] {
+  const out = new Map<string, string>();
+  for (const word of [...said, ...terms]) if (!out.has(word.toLowerCase())) out.set(word.toLowerCase(), word);
+  return [...out.values()];
 }

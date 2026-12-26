@@ -258,16 +258,48 @@ button.flag:hover {
   white-space: pre-wrap;
 }
 
-.answer p {
+.answer :is(p, ol, ul) {
   /* However wide the reader makes it, a line can be read back from its end. */
   max-width: 74ch;
 }
 
-.answer p + p {
+.answer :is(p, ol, ul) + :is(p, ol, ul) {
   margin-top: 0.8em;
 }
 
-[data-answers="serif"] .answer p {
+/* A list under the line that leads to it, and what is said after it in the same breath. */
+.answer :is(p, ol, ul) + [data-under] {
+  margin-top: 0.4em;
+}
+
+.answer :is(ol, ul) {
+  margin-bottom: 0;
+  padding: 0;
+  line-height: 1.6;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* Each item's words begin on one line down the page, and come back to it where they run on. */
+.answer li {
+  display: grid;
+  grid-template-columns: calc(var(--mark) * 1ch + 0.35em) minmax(0, 1fr);
+}
+
+.answer ul > li {
+  grid-template-columns: calc(1ch + 0.6em) minmax(0, 1fr);
+}
+
+.answer li + li {
+  margin-top: 0.4em;
+}
+
+.answer .mark {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-answers="serif"] .answer :is(p, ol, ul) {
   font-family: var(--serif);
   font-size: 1.04em;
 }
@@ -739,9 +771,52 @@ span.cite {
 }
 
 .margin[data-narrow] [data-open] {
-  right: -44px;
+  /* Beyond the page's edge by as much as beside.ts reckons with, and by the 8px the flags are glued over it. */
+  right: calc(-8px - var(--reach));
   left: auto;
   width: var(--slip);
+}
+
+/* The edge of what is open, taken hold of to make it wider or narrower (see Divider.tsx): the 8px it is glued by, and a little of the slip. */
+.margin [data-open] > .edge {
+  display: grid;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  place-items: center;
+  width: 14px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* Lying over the page there is no line at the page's edge, so the edge shows the same handle itself. */
+.margin [data-open] > .edge[data-alone]::before {
+  width: 4px;
+  height: 44px;
+  max-height: 60%;
+  margin-left: 8px;
+  border-radius: 2px;
+  background: var(--ink-2);
+  content: "";
+  opacity: 0.45;
+  transition: opacity 150ms ease, height 200ms var(--ease);
+}
+
+/* A new question is a few lines high, and its field is right beside its edge: there the handle waits for the pointer. */
+.margin .draft > .edge[data-alone]::before {
+  opacity: 0;
+}
+
+.margin [data-open] > .edge[data-alone]:is(:hover, :focus-visible)::before,
+body.resizing .margin [data-open] > .edge[data-alone]::before {
+  height: 72px;
+  opacity: 1;
+}
+
+.margin [data-open] > .edge:focus-visible {
+  outline: none;
 }
 
 .margin[data-narrow] [data-open] .slip {

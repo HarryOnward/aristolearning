@@ -32,7 +32,9 @@ const ofPicture = (req: AskRequest): boolean => [req.question, req.thread.at(-1)
 const BEST = ["--model", "opus", "--fallback-model", "default"];
 
 /** What needs nothing but the message, and is wanted soon. */
-const small = (req: AskRequest): boolean => Boolean(req.placing || req.listening || req.sorting);
+const small = (req: AskRequest): boolean => Boolean(req.placing || req.listening || req.sorting || req.tidying);
+/** What is run with its message alone: nothing is opened or looked at for it, it is not thought about first, and a question that is being written is not put off for it. */
+const alone = (req: AskRequest): boolean => small(req) || Boolean(req.translating);
 
 /**
  * In tokens: documents that come to no more than this go with the question, and longer ones it opens for itself, a part at a
@@ -74,7 +76,8 @@ function buildArgs(req: AskRequest, reads: boolean, looks: boolean, model: strin
   // three models found much the same lines, but Opus alone told "how it works" from "why it must be so", and Sonnet and Haiku
   // often offered a next question that the answer had already dealt with. Without `--effort low` Opus 5.5 thinks first, whatever
   // it is told of that: 9 to 11 s and $0.02 for one question, and 3 to 3.5 s and $0.008 with it, for the same places (2026-12-23).
-  const work = small(req) ? [...best, "--effort", "low", "--tools", ""] : [
+  // A page is translated by the model that answers this reader's questions: the one they chose, or else the account's usual one.
+  const work = req.translating ? [...(model ? ["--model", model] : []), "--effort", "low", "--tools", ""] : small(req) ? [...best, "--effort", "low", "--tools", ""] : [
         // With the pictures it needs already sent there is nothing to open.
         "--tools", reads || (looks && req.looks!.pages.some((p) => !req.looks!.given?.includes(p))) ? "Read" : "",
         // Six questions, three of them hard, 2026-12-23: with little thinking an answer began after 1.5 to 5.8 s, with a middling
@@ -164,8 +167,8 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
   };
   const plan = async (asked: AskRequest) => {
     let req = asked;
-    const looks = !small(req) && !req.comparing && !req.checking && !req.starters && Boolean(req.looks?.pages.length);
-    const reads = !small(req) && !(await allFits(req, how));
+    const looks = !alone(req) && !req.comparing && !req.checking && !req.starters && Boolean(req.looks?.pages.length);
+    const reads = !alone(req) && !(await allFits(req, how));
     const { given, pictures } = looks ? await sent(req) : { given: [], pictures: [] };
     if (given.length > 0) req = { ...req, looks: { ...req.looks!, given } };
     return { looks, reads, pictures, req, args: buildArgs(req, reads, looks, model) };
@@ -231,7 +234,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
       drop();
     },
     ask(req, onEvent) {
-      if (!small(req)) turn++;
+      if (!alone(req)) turn++;
       let stopped = false;
       let stopRun: (() => void) | null = null;
       const done = (async () => {
@@ -266,7 +269,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
         const { looks, reads, args, pictures, req: full } = await plan(req);
         /** The pages of a long document it has had before it, counted from 0. */
         const had = new Set<number>();
-        const input = small(req) ? buildPrompt(req) : reads ? await openedMessage(full, { ...how, room: GIVEN, onGiven: (file, pages) => file === req.textFile && pages.forEach((p) => had.add(p)) }) : await wholeMessage(looks ? full : { ...req, looks: undefined }, how);
+        const input = alone(req) ? buildPrompt(req) : reads ? await openedMessage(full, { ...how, room: GIVEN, onGiven: (file, pages) => file === req.textFile && pages.forEach((p) => had.add(p)) }) : await wholeMessage(looks ? full : { ...req, looks: undefined }, how);
         const cwd = await deps.emptyDir();
         if (stopped) return;
         // Reading a book through takes the better part of a minute: how far it has come is said meanwhile.
@@ -328,7 +331,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
           begun.hear = hear;
           begun.run.send(input, pictures);
         }
-        const start = (as = args) => runClaude({ cliPath, cwd, args: as, input, pictures, ...(small(req) ? { env: { MAX_THINKING_TOKENS: "0" } } : {}) }, deps.spawn, hear);
+        const start = (as = args) => runClaude({ cliPath, cwd, args: as, input, pictures, ...(alone(req) ? { env: { MAX_THINKING_TOKENS: "0" } } : {}) }, deps.spawn, hear);
         const run = begun?.run ?? start();
         stopRun = run.stop;
         let outcome = await run.done;

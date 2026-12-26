@@ -37,14 +37,17 @@ export function createWhisperEngine(opts: { worker: string; root: string; model:
   };
 
   return {
-    transcribe(samples, words = []) {
+    // The model takes the processor some two seconds over a look at a recording, on a fast laptop of 2026: shown while they
+    // were said, the words came three and a half seconds after the speaker, a sentence late. They are given at the end.
+    keepsUp: false,
+    transcribe(samples, words = [], sofar = false) {
       clearTimeout(idle);
       child ??= start();
       const id = next++;
       const process = child;
       return new Promise<string>((resolve, reject) => {
         waiting.set(id, { resolve, reject });
-        process.postMessage({ id, samples, words });
+        process.postMessage({ id, samples, words, sofar });
       }).finally(() => {
         if (waiting.size === 0) idle = setTimeout(close, IDLE_MS);
       });

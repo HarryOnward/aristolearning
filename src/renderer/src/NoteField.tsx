@@ -13,6 +13,8 @@ export interface NoteFieldHandle {
   append(text: string): void;
   /** Puts the reader in the field. */
   focus(): void;
+  /** Lets go of what is typed and not kept: it is not kept later either. */
+  drop(): void;
 }
 
 /**
@@ -27,6 +29,7 @@ export function NoteField({
   placeholder,
   autoFocus = false,
   lines = false,
+  stays = false,
   or,
   clears = false,
   onSave,
@@ -41,6 +44,8 @@ export function NoteField({
   autoFocus?: boolean;
   /** The reader may write at length: Enter begins a new line. */
   lines?: boolean;
+  /** Looking elsewhere keeps nothing yet: the reader may come back and write on. What is typed is kept when the field is asked to, or taken away. */
+  stays?: boolean;
   /** What stands here again when the reader empties the field; that is then only kept where it `clears` something of theirs. */
   or?: string;
   clears?: boolean;
@@ -113,6 +118,10 @@ export function NoteField({
   useImperativeHandle(ref, () => ({
     commit,
     focus: enter,
+    drop: () => {
+      leave(null);
+      kept.current = last.current.draft.trim();
+    },
     append: (text) => {
       const all = draft.trim() ? `${draft.trimEnd()} ${text}` : text;
       setDraft(all);
@@ -132,7 +141,7 @@ export function NoteField({
 
   return (
     <div className="note-field">
-      <textarea ref={field} rows={1} aria-label={label} placeholder={placeholder} value={draft} onChange={(e) => (setDraft(e.target.value), leave(e.target.value))} onBlur={() => void commit()} onKeyDown={onKeyDown} />
+      <textarea ref={field} rows={1} aria-label={label} placeholder={placeholder} value={draft} onChange={(e) => (setDraft(e.target.value), leave(e.target.value))} onBlur={() => void (stays || commit())} onKeyDown={onKeyDown} />
       {error && (
         <p className="alert" role="alert">
           {said(error)}

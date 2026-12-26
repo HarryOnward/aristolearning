@@ -21,10 +21,19 @@ function hash(text: string): number {
 /** How many shades the books of one topic have, so that they are seen to be several. */
 const SHADES = 3;
 
+/**
+ * The classes of the three books on the small shelf at the start of a folder's row: the folder's colour in its three shades.
+ * With no folder (the row of every document) the shelf has no colour.
+ */
+export function shelfOf(cover?: Topic["cover"]): [string, string, string] {
+  if (cover === undefined) return ["plain", "plain lift-2", "plain lift-1"];
+  return [`cover-${cover}`, `cover-${cover} lift-2`, `cover-${cover} lift-1`];
+}
+
 /** The classes that give a document's book its colour (see tokens.css): the one the reader chose, else its topic's, else one of its own. */
 export function coverOf(id: string, chosen?: number, topic?: Topic): string {
   if (chosen !== undefined) return `cover-${chosen}`;
-  if (!topic || topic.cover === "mixed") return `cover-${hash(id) % TONES}`;
+  if (!topic) return `cover-${hash(id) % TONES}`;
   const shade = hash(id) % SHADES;
   return shade === 0 ? `cover-${topic.cover}` : `cover-${topic.cover} lift-${shade}`;
 }

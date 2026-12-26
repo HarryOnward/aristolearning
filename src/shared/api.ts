@@ -1,6 +1,7 @@
 import type { Language } from "./i18n";
 import type { Section } from "./sections";
 import type { ReadingSummary } from "./readings";
+import type { Translated, TranslatedPage, Translating } from "./translation";
 import type { AddOutcome, AskInput, AskUpdate, CollectionSummary, CollectionView, DocRecord, DocSummary, Explained, ExportAs, ExportWhat, Finding, MapUpdate, Mine, Move, Note, NoteChange, NoteInput, OwnPicture, PaintingCard, PointId, Question, Remark, SearchHit, Standing, TopicsView } from "./types";
 
 /** An AI the app can put questions to. */
@@ -40,11 +41,15 @@ export interface Update {
 export interface Read {
   id: string;
   collection?: boolean;
+  /** What the reader has before them as they speak, if it is known: the passage asked about, what was asked and what was answered. Its words are the likeliest to be said. */
+  said?: string;
 }
 
 export interface SpeechStatus {
   /** Whether voice input can be used now. When false, the model below has to be downloaded first. */
   ready: boolean;
+  /** Whether recognition keeps up with someone speaking, so that their words can be shown as they say them. */
+  keepsUp: boolean;
   model: { name: string; bytes: number; source: string };
 }
 
@@ -85,21 +90,26 @@ export interface AppApi {
     search(query: string): Promise<SearchHit[]>;
   };
   /** What the library's documents are about. The AI sorts them, once the reader has allowed it; the reader changes what they like, and that stays. */
+  /** The library's folders, which are still called topics here and on the disk. */
   topics: {
     get(): Promise<TopicsView>;
     /** Whether the AI may sort: it is sent the title and the first words of each document. */
     allow(on: boolean): Promise<TopicsView>;
-    /** Has the AI sort what has no topic yet, a hundred documents at most; `left` says how many are still to go. With `again`, also what it left out before. */
+    /** Has the AI sort what is in no folder yet, a hundred documents at most; `left` says how many are still to go. With `again`, also what it left out before. */
     sort(again?: boolean): Promise<TopicsView>;
-    /** Has the AI split a topic into narrower ones. Rejects when it finds no good way to. */
+    /** Has the AI split a folder that it made into narrower ones. Rejects when it finds no good way to. */
     split(id: string): Promise<TopicsView>;
+    /** Makes a folder of the reader's own, with nothing in it. Rejects when a folder in sight has that name. */
+    create(name: string): Promise<TopicsView>;
     rename(id: string, name: string): Promise<TopicsView>;
-    /** Puts all of a topic's documents under another. */
+    /** Puts all of a folder's documents in another. */
     merge(id: string, into: string): Promise<TopicsView>;
-    /** Puts a document under a topic there is, or under a new one. */
-    move(docId: string, to: { id: string } | { name: string }): Promise<TopicsView>;
-    /** Gives a topic's books a colour (see covers.ts), or each one of its own. */
-    setCover(id: string, cover: number | "mixed"): Promise<TopicsView>;
+    /** Puts documents in a folder there is, in one of a name (made when there is none, and then the reader's own), or with null in none. */
+    move(docIds: string[], to: { id: string } | { name: string } | null): Promise<TopicsView>;
+    /** Removes a folder; its documents stay in the library, in no folder. */
+    remove(id: string): Promise<TopicsView>;
+    /** Gives a folder's books a colour (see covers.ts), or each one of its own. */
+    setCover(id: string, cover: number): Promise<TopicsView>;
   };
   doc: {
     record(id: string): Promise<DocRecord>;
@@ -112,6 +122,8 @@ export interface AppApi {
     addNote(id: string, note: NoteInput): Promise<Note>;
     /** Changes the reader's words on a note, its colour, or both, and returns the note as kept. */
     editNote(id: string, noteId: number, change: NoteChange): Promise<Note>;
+    /** Has the AI set out what the reader wrote in a note, their words kept beside it. Gives the note as kept, or null when it is left as it was. */
+    setOutNote(id: string, noteId: number, providerId: string): Promise<Note | null>;
     removeNote(id: string, noteId: number): Promise<void>;
     /** Puts back a note removed since the app was started, and returns it as kept: its number may be another. */
     restoreNote(id: string, noteId: number): Promise<Note>;
@@ -168,6 +180,23 @@ export interface AppApi {
     /** Calls `cb` for every piece of every answer. Returns a function that stops listening. */
     onUpdate(cb: (u: AskUpdate) => void): () => void;
   };
+  /** The pages of a document in the reader's language, made by the AI that answers their questions, a page at a time, and kept. */
+  translate: {
+    /** The language translations are made into: the interface's, until the reader chooses another. */
+    language(): Promise<Language>;
+    choose(to: Language): Promise<void>;
+    /** The pages of a document kept in a language, by their numbers. */
+    kept(docId: string, language: Language): Promise<Record<number, TranslatedPage>>;
+    /**
+     * Has a page translated, unless it is kept. `ahead`: before the reader is there, so nothing gives way to it. `again`: what is
+     * kept of it is dropped first. A page the reader has come to stops the one being translated; that one rejects with "Stopped.".
+     */
+    page(docId: string, page: number, language: Language, how?: { ahead?: boolean; again?: boolean }): Promise<Translated>;
+    /** Stops the page of a document that is being translated, if any; it is not kept. */
+    stop(docId: string): Promise<void>;
+    /** Calls `cb` with the blocks of a page there are so far, while it is being translated. Returns a function that stops listening. */
+    onTranslating(cb: (made: Translating) => void): () => void;
+  };
   /** The reader explains a document in their own words, a question about its core at a time. */
   explain: {
     /** Keeps what the reader said, and gives the question with all that was said about it. After a check it begins a new go. */
@@ -215,8 +244,11 @@ export interface AppApi {
     onProgress(cb: (p: SpeechProgress) => void): () => void;
     /** Asks the system to let the app use the microphone. False when the reader, or the system, says no. */
     allowMicrophone(): Promise<boolean>;
-    /** Turns a recording (one channel, 16 kHz) into text. `about` is what is being read: its names and terms are then recognised far better. */
-    transcribe(samples: Float32Array, about?: Read): Promise<string>;
+    /**
+     * Turns a recording (one channel, 16 kHz) into text. `about` is what is being read: its names and terms are then recognised far better.
+     * With `sofar` the recording is still being made: the text is what can be made out so far, "" when that is nothing yet, and gives way to a recording a reader waits for.
+     */
+    transcribe(samples: Float32Array, about?: Read, sofar?: boolean): Promise<string>;
   };
   /** The reader's own pictures, which take their turn with the paintings on the library's ground. */
   pictures: {
@@ -285,9 +317,11 @@ export const CHANNELS = [
   "topics:allow",
   "topics:sort",
   "topics:split",
+  "topics:create",
   "topics:rename",
   "topics:merge",
   "topics:move",
+  "topics:remove",
   "topics:setCover",
   "doc:record",
   "doc:bytes",
@@ -298,6 +332,7 @@ export const CHANNELS = [
   "doc:remove",
   "doc:removeNote",
   "doc:restoreNote",
+  "doc:setOutNote",
   "doc:looks",
   "doc:keepLook",
   "doc:reword",
@@ -318,6 +353,11 @@ export const CHANNELS = [
   "ask:restore",
   "ask:running",
   "ask:suggest",
+  "translate:language",
+  "translate:choose",
+  "translate:kept",
+  "translate:page",
+  "translate:stop",
   "explain:tell",
   "explain:listen",
   "explain:hush",
@@ -359,6 +399,7 @@ export const CHANNELS = [
 export type Channel = (typeof CHANNELS)[number];
 export const ASK_UPDATE = "ask:update";
 export const SUGGESTING = "ask:suggesting";
+export const TRANSLATING = "translate:translating";
 /** Sent when the menu asks for the list of keys. */
 export const SHOW_KEYS = "keys:show";
 export const MAP_UPDATE = "map:update";

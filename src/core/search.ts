@@ -1,3 +1,4 @@
+import { unmarked } from "../shared/answer";
 import type { DocRecord, SearchHit } from "../shared/types";
 
 /** Finding a document by keyword: in its title, anywhere in its text, or in what the reader asked and noted there. */
@@ -101,7 +102,8 @@ export function findAsked(terms: readonly string[], rec: { questions: DocRecord[
     }),
     ...rec.questions.flatMap((q) => {
       const page = q.anchor?.page ?? q.at?.page;
-      return q.turns.map((t, i) => ({ in: "answer" as const, text: t.answer, asked: { n: q.n, i }, ...(page ? { page } : {}) }));
+      // What an answer stresses is no part of its words: they are found across it, and shown without its marks.
+      return q.turns.map((t, i) => ({ in: "answer" as const, text: unmarked(t.answer), asked: { n: q.n, i }, ...(page ? { page } : {}) }));
     }),
   ];
   for (const { text, ...where } of own) {

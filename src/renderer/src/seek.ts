@@ -1,7 +1,7 @@
 import { OPS, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import type { Box } from "../../shared/types";
-import { findAll, type Run } from "./beside";
-import { boxesFrom } from "./selection";
+import { findAll, lettersAt, type Run } from "./beside";
+import { boxesFrom, type Rect } from "./selection";
 
 /** A page's runs of text, each with where it lies, in the page's own measure. */
 export interface PageText {
@@ -60,16 +60,40 @@ export interface Excerpt {
 }
 const AROUND = 46;
 
+/** Whether a run stands apart from the one before it: a new line, or a gap in one, stands for a space, which a PDF need not write. */
+const apart = (rect: Rect, last: Rect | undefined): boolean => Boolean(last && (Math.abs(rect.top - last.top) > last.height / 2 || rect.left - (last.left + last.width) > rect.height * 0.12));
+
 /** A page's words in one line, as they are read. */
 export function textIn({ runs }: PageText): string {
   let all = "";
-  runs.forEach(({ text, rect }, i) => {
-    const last = runs[i - 1]?.rect;
-    // A new line, or a gap in one, stands for a space, which a PDF need not write.
-    const apart = last && (Math.abs(rect.top - last.top) > last.height / 2 || rect.left - (last.left + last.width) > rect.height * 0.12);
-    all += (apart ? " " : "") + text;
-  });
+  runs.forEach(({ text, rect }, i) => (all += (apart(rect, runs[i - 1]?.rect) ? " " : "") + text));
   return all.replace(/\s+/g, " ");
+}
+
+/** What may open a passage before its first letter. */
+const OPENS = /[([{“‘"'«¿¡]/;
+/**
+ * The words that the letters of a page from the `start`th up to the `end`th stand in (see `lettersIn`), as they
+ * are read: with the bracket or quotation mark that opens them, and what closes them after their last letter, a
+ * stop mostly. What stands between their first letter and their last is all theirs: the comma a line ends with, and
+ * a stop that the page sets by itself.
+ */
+export function wordsBetween({ runs }: PageText, start: number, end: number): string {
+  let all = "";
+  let at = 0;
+  runs.forEach((run, i) => {
+    const places = lettersAt(run.text);
+    const [from, to] = [Math.max(start - at, 0), Math.min(end - at, places.length)];
+    /** They begin in this run, they end in it, or it has no letter and stands between two of theirs. */
+    const [first, last, among] = [start >= at, end <= at + places.length, places.length === 0 && start < at && at < end];
+    at += places.length;
+    if (from >= to && !among) return;
+    let [begin, stop] = [0, run.text.length];
+    if (first && !among) for (begin = places[from]![0]; begin > 0 && OPENS.test(run.text[begin - 1]!); ) begin--;
+    if (last && !among) for (stop = places[to - 1]![1]; stop < run.text.length && !/[\s\p{L}\p{N}]/u.test(run.text[stop]!) && !OPENS.test(run.text[stop]!); ) stop++;
+    all += (all && apart(run.rect, runs[i - 1]?.rect) ? " " : "") + run.text.slice(begin, stop);
+  });
+  return all.replace(/\s+/g, " ").trim();
 }
 
 /** What stands around each place `hitsOn` finds, in the same order. */

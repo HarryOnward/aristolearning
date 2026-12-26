@@ -35,14 +35,14 @@ describe("how a notebook is put together", () => {
     expect(book(questions, [])[0]).toEqual(["One", ["1"], ["2", "=2.1"]]);
   });
 
-  it("puts what the reader wrote about a section with that section, and what they wrote about it all by itself", () => {
-    const written: Note = { id: 4, anchor: null, boxes: [], at: { page: 2, y: 0.1 }, text: "Of the second.", made: "2026-12-18T09:00:00.000Z" };
+  it("has what the reader wrote where they were reading, among what they marked there, and what they wrote about it all by itself", () => {
+    const written: Note = { id: 4, anchor: null, boxes: [], at: { page: 2, y: 0.5 }, text: "Of the second.", made: "2026-12-18T09:00:00.000Z" };
     const whole: Note = { id: 5, anchor: null, boxes: [], text: "Of it all.", made: "2026-12-18T09:00:00.000Z" };
-    const made = notebookOf([], [whole, written, mark(1, 2, 0.4)], SECTIONS);
+    const made = notebookOf([], [whole, written, mark(1, 2, 0.4), mark(2, 2, 0.6)], SECTIONS);
     expect(made.whole).toEqual([whole]);
-    expect(made.parts.map((p) => p.written)).toEqual([[], [written], []]);
-    // Where the sections are not known it is still there, before what comes after it.
-    expect(notebookOf([], [whole, mark(1, 2, 0.4), written, mark(2, 1, 0.4)], []).parts).toEqual([{ section: null, written: [written], items: [{ note: mark(2, 1, 0.4) }, { note: mark(1, 2, 0.4) }] }]);
+    expect(made.parts.map((p) => p.items.map(said))).toEqual([[], ["m1", "m4", "m2"], []]);
+    // Where the sections are not known it is still there, in its place.
+    expect(notebookOf([], [whole, mark(1, 2, 0.4), written, mark(2, 1, 0.4)], []).parts).toEqual([{ section: null, items: [{ note: mark(2, 1, 0.4) }, { note: mark(1, 2, 0.4) }, { note: written }] }]);
   });
 
   it("reads one column to its end before the other, where the sections show that there are two", () => {

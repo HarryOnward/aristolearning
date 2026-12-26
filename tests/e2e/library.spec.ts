@@ -26,15 +26,23 @@ test("dropped files are added and named by their own titles, a document can be r
     await expect(win.getByText("Add a file or a web page to start reading.")).toBeVisible();
 
     // Real files, as a drop would carry them: chosen through a file input so that they have a place on disk,
-    // then let go over the library.
+    // then held over the window, beside the sheet and not on it, and let go there.
     await win.evaluate(`(() => { const input = document.createElement("input"); input.type = "file"; input.multiple = true; input.id = "carried"; document.body.append(input); })()`);
     await win.locator("#carried").setInputFiles([titled, resolve("tests/fixtures/two-pages.pdf"), resolve("package.json")]);
+    const sheet = win.locator("main.library");
+    const lay = await sheet.boundingBox();
     await win.evaluate(`(() => {
-      const carried = new DataTransfer();
-      for (const file of document.querySelector("#carried").files) carried.items.add(file);
-      const library = document.querySelector("main.library");
-      for (const type of ["dragenter", "dragover", "drop"]) library.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: carried }));
+      window.carried = new DataTransfer();
+      for (const file of document.querySelector("#carried").files) window.carried.items.add(file);
+      for (const type of ["dragenter", "dragover"]) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: window.carried }));
     })()`);
+    // The whole window says so, as far as its scrollbar, and nothing under it moves to make room for the words.
+    const veil = win.locator(".drop-veil");
+    await expect(veil).toHaveText("Drop here");
+    expect(await veil.boundingBox()).toEqual({ x: 0, y: 0, ...(await win.evaluate<{ width: number; height: number }>("({ width: document.documentElement.clientWidth, height: innerHeight })")) });
+    expect(await sheet.boundingBox()).toEqual(lay);
+    await win.evaluate(`document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: window.carried }))`);
+    await expect(veil).toHaveCount(0);
 
     await expect(win.locator("button.doc .title")).toHaveText(["two-pages", "Attention Is All You Need"]);
     await expect(win.getByRole("alert")).toHaveText('"package.json" is not a kind of file that can be read here. PDF, EPUB, Word (.docx), Markdown, text and HTML files can.');

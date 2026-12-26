@@ -47,8 +47,8 @@ for (const [where, width, size] of [["over", 1293, 1.4], ["beside", 1440, 1]] as
     await openNotebook();
 
     // In it: a field to write in, and nothing at all.
-    await win.getByRole("button", { name: "Edit" }).click();
-    await win.getByRole("textbox", { name: "Document note" }).click();
+    await win.getByRole("button", { name: "Add note" }).click();
+    await expect(win.getByRole("textbox", { name: "Your note" })).toBeFocused();
     await win.keyboard.type("Kept.");
     const its = (await leaf().boundingBox())!;
     await win.mouse.click(its.x + 12, its.y + its.height - 24);
@@ -92,7 +92,7 @@ test("opened from the map, and put away by a click on the page, it leaves the re
 test("what is beside enlarged pages is enlarged with them only as far as the window carries it", async () => {
   await open(1293, 1.4);
   await openNotebook();
-  await win.getByRole("button", { name: "Edit" }).click();
+  await win.getByRole("button", { name: "Add note" }).click();
   const type = () => leaf().getByRole("textbox").first().evaluate((el) => parseFloat((el.ownerDocument as unknown as { defaultView: { getComputedStyle(e: unknown): { fontSize: string } } }).defaultView.getComputedStyle(el).fontSize));
   if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-notebook-1293.png` });
   expect(await type()).toBeLessThanOrEqual(17);
@@ -111,23 +111,25 @@ test("the reader stays at their line when they begin to edit, are done, and make
   win = await app.firstWindow();
   await resize(1440);
   await win.getByRole("button", { name: "Add file" }).click();
+  await expect(win.locator("button.doc")).toHaveCount(1);
+  // Notes written all down the document, each long enough to be fewer lines in a wider sheet.
+  await win.evaluate(async () => {
+    const app = (globalThis as unknown as { app: { library: { list(): Promise<{ id: string }[]> }; doc: { addNote(id: string, note: object): Promise<unknown> } } }).app;
+    const [doc] = await app.library.list();
+    for (let page = 1; page <= 3; page++) for (let i = 0; i < 12; i++) await app.doc.addNote(doc!.id, { anchor: null, boxes: [], at: { page, y: (i + 0.5) / 12 }, text: `What I make of this, ${page}.${i}. `.repeat(12) });
+  });
   await win.locator("button.doc").first().click();
   await expect(win.locator('[data-page="1"] .textLayer')).toContainText("What part 1 says.");
   const by = (name: string) => win.getByRole("button", { name, exact: true });
   await openNotebook();
-  await by("Edit").click();
-  await by("Write about another section").click();
-  const abouts = win.getByRole("textbox", { name: "About this section" });
-  await expect(abouts).toHaveCount(30);
-  // Long enough to be fewer lines in a wider sheet; every third is left empty, and is gone when it is read.
-  for (let i = 0; i < 30; i++) if (i % 3) await abouts.nth(i).fill(`What I make of part ${i + 1}. `.repeat(12));
-  await by("Done").click();
-  await expect(win.locator(".leaf .part")).toHaveCount(20);
-  const eighth = win.locator(".leaf").getByRole("button", { name: "Part 14", exact: true });
-  await win.locator(".leaves").evaluate((el) => {
+  const held = win.locator(".leaf .part");
+  await expect.poll(() => held.count()).toBeGreaterThan(8);
+  const middle = (await held.nth(Math.floor((await held.count()) / 2)).getAttribute("aria-label"))!;
+  const eighth = win.locator(".leaf").getByRole("button", { name: middle, exact: true });
+  await win.locator(".leaves").evaluate((el, name) => {
     const its = el as unknown as { scrollTop: number; getBoundingClientRect(): { top: number }; querySelector(q: string): { getBoundingClientRect(): { top: number } } };
-    its.scrollTop += its.querySelector('[aria-label="Part 14"] h3').getBoundingClientRect().top - its.getBoundingClientRect().top - 20;
-  });
+    its.scrollTop += its.querySelector(`[aria-label="${name}"] h3`).getBoundingClientRect().top - its.getBoundingClientRect().top - 20;
+  }, middle);
   const top = async () => (await eighth.boundingBox())!.y - (await win.locator(".leaves").boundingBox())!.y;
   const was = await top();
   const shot = async (name: string) => void (process.env["SHOT"] && (await win.waitForTimeout(300), await win.screenshot({ path: `${process.env["SHOT"]}-${name}.png` })));

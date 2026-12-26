@@ -22,7 +22,7 @@ import { trusting, unwrap } from "../core/providers/wrapper";
 import { createFake } from "../core/providers/fake";
 import { findCli } from "../core/providers/find-cli";
 import type { Provider } from "../core/providers/types";
-import { WHISPER_SMALL, type FetchFile } from "../core/speech/model";
+import { WHISPER_TURBO, type FetchFile } from "../core/speech/model";
 import { createFakeTranscriber } from "../core/speech/transcriber";
 import { scriptPrompts } from "../core/speech/whisper";
 import { READABLE } from "../core/convert/open-file";
@@ -214,11 +214,11 @@ const modelsRoot = () => hook("READING_APP_MODELS") ?? join(app.getPath("userDat
 const cameWith = (): string | null => (app.getAppPath().endsWith(".asar") && !hook("READING_APP_MODELS") ? join(app.getAppPath(), "..", "models") : null);
 
 function speech(): SpeechSetup {
-  const base = { root: modelsRoot(), came: cameWith(), model: WHISPER_SMALL, fetchFile };
+  const base = { root: modelsRoot(), came: cameWith(), model: WHISPER_TURBO, fetchFile };
   // Lets voice input be driven in tests without a model.
   if (hook("READING_APP_SPEECH")?.startsWith("fake")) return { ...base, needsModel: false, engine: createFakeTranscriber(hook("READING_APP_SPEECH") === "fake-words") };
   // The language is heard from each recording; the system's languages only decide which Chinese script is written.
-  recogniser = createWhisperEngine({ worker: join(import.meta.dirname, "speech-worker.js"), root: base.root, model: WHISPER_SMALL.id, prompts: scriptPrompts(app.getPreferredSystemLanguages()) });
+  recogniser = createWhisperEngine({ worker: join(import.meta.dirname, "speech-worker.js"), root: base.root, model: WHISPER_TURBO.id, prompts: scriptPrompts(app.getPreferredSystemLanguages()) });
   return { ...base, needsModel: true, engine: recogniser };
 }
 

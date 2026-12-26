@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closed, curly, headed, kept, pieces, paragraphs } from "../../src/shared/answer";
+import { closed, curly, headed, kept, lines, pieces, paragraphs, soFar, unmarked } from "../../src/shared/answer";
 
 describe("an answer as it is shown", () => {
   it("sets off the name each part of it begins with, where it has parts", () => {
@@ -53,11 +53,61 @@ describe("an answer as it is shown", () => {
     expect(pieces("Not [this] one")).toEqual([{ text: "Not [this] one" }]);
   });
   it("keeps the marks of a collection", () => {
-    expect(pieces("So *it* is [2, p. 5].", true)).toEqual([{ text: "So " }, { text: "it", stress: true }, { text: " is " }, { source: 2, page: 5, text: "[2, p. 5]", claim: "So *it* is" }, { text: "." }]);
+    expect(pieces("So *it* is [2, p. 5].", true)).toEqual([{ text: "So " }, { text: "it", stress: true }, { text: " is " }, { source: 2, page: 5, text: "[2, p. 5]", claim: "So it is" }, { text: "." }]);
     expect(pieces("It says \"heat goes one way only\" [2, p. 5].", true)[1]).toEqual({ source: 2, page: 5, text: "[2, p. 5]", quote: "heat goes one way only" });
   });
   it("has no marks of a heading or a list", () => {
     expect(paragraphs("## Why\n\n- one\n- two\n\n\n")).toEqual(["Why", "– one\n– two"]);
+  });
+  it("is read without the marks of what is stressed where only its words are wanted", () => {
+    expect(unmarked("The **guide RNA** pairs, *never* cuts, and __that__ is all: 5 * 3 * 2 and a*b*c.")).toBe("The guide RNA pairs, never cuts, and that is all: 5 * 3 * 2 and a*b*c.");
+  });
+  it("leads to the words it quotes, and to the sentence a page follows, as they stand on the page: without the marks of what is stressed", () => {
+    expect(pieces('It says "the **guide** strand pairs with it" [p. 1].').find((p) => "page" in p)).toMatchObject({ page: 1, quote: "the guide strand pairs with it" });
+    expect(pieces("The **guide strand** pairs with its target [p. 2].").find((p) => "page" in p)).toMatchObject({ page: 2, claim: "The guide strand pairs with its target" });
+  });
+  it("has each item of a list, and each step, with its mark apart from its words, and the lines between them as they are", () => {
+    expect(lines("The stages:\n1. **Prepared cells.** K562 cells.\n2) One guide.\n– a dash\nand a plain line")).toEqual([{ text: "The stages:" }, { mark: "1.", text: "**Prepared cells.** K562 cells." }, { mark: "2)", text: "One guide." }, { mark: "–", text: "a dash" }, { text: "and a plain line" }]);
+    // A step whose number was set off as a name is a step still.
+    expect(lines("**1.** First this.")).toEqual([{ mark: "1.", text: "First this." }]);
+    // What is set in under an item is more of it.
+    expect(lines("1. One\n   more of it\n2. Two")).toEqual([{ mark: "1.", text: "One more of it" }, { mark: "2.", text: "Two" }]);
+    // A figure or a year that begins a sentence is no step, and neither is a dash within one.
+    expect(lines("2.6 °C is the difference.\n1990. A year.\nNo – not so.")).toEqual([{ text: "2.6 °C is the difference." }, { text: "1990. A year." }, { text: "No – not so." }]);
+  });
+  it("shows what is being stressed as stressed while the rest is on its way, and no half of a mark or of a way to a page", () => {
+    expect(soFar("It is the **guide R")).toBe("It is the **guide R**");
+    expect(soFar("It is the **guide ")).toBe("It is the **guide**");
+    expect(soFar("It is the **")).toBe("It is the ");
+    expect(soFar("It is the *")).toBe("It is the ");
+    expect(soFar("It is the **guide*")).toBe("It is the **guide**");
+    expect(soFar("It is **done**, see [p. ")).toBe("It is **done**, see");
+    expect(soFar("One **two** three")).toBe("One **two** three");
+    // Only what is being written can be half done: a mark left open earlier is the AI's own.
+    expect(soFar("An **open one\n\nand the next **is")).toBe("An **open one\n\nand the next **is**");
+    expect(soFar("1. **Prepared cells.** K562\n2. **One gui")).toBe("1. **Prepared cells.** K562\n2. **One gui**");
+  });
+  it("keeps what was stressed and is finished as the answer goes on arriving, whatever it ends with and in whatever script", () => {
+    expect(soFar("1. **Guide design.**")).toBe("1. **Guide design.**");
+    expect(soFar("It is the **guide RNA:**")).toBe("It is the **guide RNA:**");
+    expect(soFar("这是**关键词**")).toBe("这是**关键词**");
+    expect(soFar("这是**关键词** [p. 3")).toBe("这是**关键词**");
+    // A mark that has only begun is not shown there either.
+    expect(soFar("这是**")).toBe("这是");
+    expect(soFar("这是**关键词**，然后是**")).toBe("这是**关键词**，然后是");
+    // An asterisk after a word is a sign of its own, not half a mark.
+    expect(soFar("So p*")).toBe("So p*");
+  });
+  it("takes a step's number out of what is stressed together with it: what follows stays stressed", () => {
+    expect(lines("**1. Data collection**: cells are grown.")).toEqual([{ mark: "1.", text: "**Data collection**: cells are grown." }]);
+    expect(lines("**2) Preparation**")).toEqual([{ mark: "2)", text: "**Preparation**" }]);
+  });
+  it("stresses the words on either side of a way to a page that was stressed with them, and shows no mark", () => {
+    const shown = (text: string) => pieces(text).map((p) => ("page" in p ? `[${p.page}]` : "strong" in p ? `<${p.text}>` : p.text)).join("");
+    expect(shown("It is the **guide RNA [p. 3]** that leads.")).toBe("It is the <guide RNA> [3] that leads.");
+    expect(shown("Then **the guide [p. 3] leads Cas9** there.")).toBe("Then <the guide> [3] <leads Cas9> there.");
+    expect(shown("Both **[p. 3]** and **this** stay.")).toBe("Both [3] and <this> stay.");
+    expect(pieces("It is the **guide RNA [p. 3]** that leads.").find((p) => "page" in p)).toMatchObject({ page: 3, claim: "It is the guide RNA" });
   });
 });
 

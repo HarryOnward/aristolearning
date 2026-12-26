@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createClaudeCode } from "../../src/core/providers/claude-code";
-import { COLLECTION_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../../src/core/prompt";
+import { COLLECTION_SYSTEM_PROMPT, SYSTEM_PROMPT, TRANSLATING_SYSTEM_PROMPT, buildPrompt } from "../../src/core/prompt";
 import type { AskRequest } from "../../src/core/providers/types";
 import type { AskEvent } from "../../src/shared/types";
 import { DELTA, FakeChild, INIT, line, RESULT, TEXT, TEXT_START, TOOL_START } from "./helpers/fake-child";
@@ -340,6 +340,57 @@ describe("the Claude Code provider", () => {
     expect(args).toContain("--restricted");
     expect(opts.env?.["MAX_THINKING_TOKENS"]).toBe("0");
     expect(flag("--system-prompt")).toContain("as JSON");
+  });
+
+  // It has the document's file and a passage with it here, to show that neither is opened or sent.
+  const page: AskRequest = { ...req, question: "", language: "Simplified Chinese", translating: { title: "T", page: 2, text: "Beta page two", before: "", after: "" } };
+
+  it("translates a page with the message alone: no tools, no thinking, and the model that answers questions", async () => {
+    const { child, spawn, provider } = setup();
+    const run = provider.ask(page, () => {});
+    await tick();
+    child.close(0);
+    await run.done;
+    const [, args, opts] = spawn.mock.calls[0] as unknown as [string, string[], { env?: Record<string, string> }];
+    const flag = (name: string, of = args) => of[of.indexOf(name) + 1];
+    expect([flag("--effort"), flag("--tools"), args.includes("--model"), args.includes("--input-format")]).toEqual(["low", "", false, false]);
+    expect(flag("--system-prompt")).toBe(TRANSLATING_SYSTEM_PROMPT);
+    expect(opts.env?.["MAX_THINKING_TOKENS"]).toBe("0");
+    expect(child.sent).toBe(buildPrompt(page));
+
+    provider.use("haiku");
+    void provider.ask(page, () => {});
+    await tick();
+    const chosen = (spawn.mock.calls[1] as unknown as [string, string[]])[1];
+    expect([flag("--model", chosen), chosen.includes("--fallback-model")]).toEqual(["haiku", false]);
+  });
+
+  it("passes a translation on as it arrives, from its first word, though an answer that begins so is held back", async () => {
+    const { child, provider, events } = setup();
+    const run = provider.ask(page, (e) => events.push(e));
+    await tick();
+    // A translation that does not keep to the form may begin as a word about what it will do begins.
+    for (const l of [INIT(), TEXT_START(), DELTA("我")]) child.out(l);
+    expect(events).toEqual([{ type: "text", delta: "我" }]);
+    for (const l of [DELTA("们提出一种网络。"), RESULT("x")]) child.out(l);
+    child.close(0);
+    await run.done;
+    expect(events).toEqual([{ type: "text", delta: "我" }, { type: "text", delta: "们提出一种网络。" }, { type: "done" }]);
+  });
+
+  it("leaves a program started for a question that is being written to that question, when a page is translated meanwhile", async () => {
+    const children: FakeChild[] = [];
+    const spawn = vi.fn((..._a: unknown[]) => (children.push(new FakeChild()), children.at(-1) as never));
+    const provider = createClaudeCode({ spawn, findCli: async () => "/x/claude", read: async () => "Alpha page one", emptyDir: async () => "/tmp/empty" });
+    provider.prepare!({ ...req, question: "", anchor: null, pageText: null });
+    void provider.ask(page, () => {});
+    await vi.waitFor(() => expect(children).toHaveLength(2));
+    const waiting = children.find((c) => c.sent === null)!;
+    expect(children.find((c) => c.sent !== null)!.sent).toBe(buildPrompt(page));
+    void provider.ask(req, () => {});
+    await vi.waitFor(() => expect(waiting.sent).not.toBeNull());
+    expect(waiting.sent).toContain("What is this?");
+    expect(children).toHaveLength(2);
   });
 
   it("is started while a question is being written, and is then given the question when it comes", async () => {

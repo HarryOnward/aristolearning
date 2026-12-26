@@ -2,14 +2,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Conversation, OnePage, TurnView } from "../../src/renderer/src/Conversation";
+import { Conversation, OnePage, TurnView, type Desk } from "../../src/renderer/src/Conversation";
+import { typedLeft } from "../../src/renderer/src/left";
 import type { Margin } from "../../src/renderer/src/PdfView";
+import { Reading } from "../../src/renderer/src/reading";
 import type { Selected } from "../../src/renderer/src/selection";
 import type { CollectionView, DocRecord, Question, SourceView, Turn } from "../../src/shared/types";
 import { stubApp } from "./helpers/app-stub";
 
-// A real recording needs a microphone; here it yields one second of silence.
-vi.mock("../../src/renderer/src/recorder", () => ({ startRecording: async () => ({ stop: async () => new Float32Array(16000), cancel: () => {} }) }));
+// A real recording needs a microphone; here it yields one second of silence, and the test says what is heard meanwhile.
+const microphone = vi.hoisted(() => ({ hear: undefined as ((chunk: Float32Array) => void) | undefined }));
+vi.mock("../../src/renderer/src/recorder", () => ({
+  startRecording: async (hear?: (chunk: Float32Array) => void) => {
+    microphone.hear = hear;
+    return { stop: async () => new Float32Array(16000), cancel: () => {} };
+  },
+}));
 
 afterEach(() => {
   cleanup();
@@ -30,8 +38,8 @@ async function setup(opts: { questions?: Question[]; selection?: Selected | null
   const onClear = vi.fn();
   const onAsked = vi.fn();
   const onQuestions = vi.fn();
-  const panel = (attention: number, selected = opts.selection ?? null, show: { n: number; i?: number } | null = null) => (
-    <Conversation docId="d" selection={selected} onClearSelection={onClear} attention={attention} onAsked={onAsked} onQuestions={onQuestions} show={show} {...(opts.margin ? { margin: opts.margin } : {})} />
+  const panel = (attention: number, selected = opts.selection ?? null, show: { n: number; i?: number } | null = null, more: { folded?: boolean; unseen?: boolean; margin?: Margin } = {}) => (
+    <Conversation docId="d" selection={selected} onClearSelection={onClear} attention={attention} onAsked={onAsked} onQuestions={onQuestions} show={show} {...(opts.margin ? { margin: opts.margin } : {})} {...more} />
   );
   const view = render(panel(0));
   await waitFor(() => expect(stub.app.ask.onUpdate).toHaveBeenCalled());
@@ -79,6 +87,58 @@ describe("what is open", () => {
     view.rerender(panel(false));
     // It was open already, and pressing its flag asked for it: it is not folded by that.
     expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  it("is put away by a press elsewhere, an open question and a new one alike, unless words that were not sent are written in it", async () => {
+    const desk = { current: null as Desk | null };
+    const { view } = await setup({ questions: [one], begun: false });
+    const panel = (attention: number) => <Conversation docId="d" attention={attention} desk={desk} />;
+    view.rerender(panel(0));
+    const flag = () => screen.getByRole("button", { name: /Why divide by the square root\?/ });
+    await userEvent.click(flag());
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("false");
+
+    // With a follow-up half written it stays: those words were not sent.
+    await userEvent.click(flag());
+    await userEvent.type(screen.getByRole("textbox"), "And then?");
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+    await userEvent.clear(screen.getByRole("textbox"));
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("false");
+
+    // A new question nothing was written in goes the same way.
+    view.rerender(panel(1));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.rerender(panel(2));
+    await userEvent.type(screen.getByRole("textbox"), "Half a thought");
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Half a thought");
+  });
+
+  it("is put away only by a press that came while it was open: one begun in the moment after the press stays, and so does one opened since", async () => {
+    const desk = { current: null as Desk | null };
+    const { view } = await setup({ questions: [one], begun: false });
+    const panel = (attention: number) => <Conversation docId="d" attention={attention} desk={desk} />;
+    view.rerender(panel(0));
+    const flag = () => screen.getByRole("button", { name: /Why divide by the square root\?/ });
+    // Nothing was open when the reader pressed, and a new question is begun before the press has come to anything.
+    const nothing = desk.current!.seen();
+    expect(nothing).toBeNull();
+    view.rerender(panel(1));
+    act(() => desk.current!.aside(nothing));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // That new question was open at the next press, and a question that was asked is opened before it comes to anything.
+    const begun = desk.current!.seen();
+    await userEvent.click(flag());
+    act(() => desk.current!.aside(begun));
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+    // The press that comes while it is open puts it away.
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("false");
   });
 
   it("tells the page which passage a flag is about while the flag is pointed at", async () => {
@@ -397,6 +457,64 @@ describe("voice input", () => {
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe("About attention: What does this mean?"));
     expect(stub.app.ask.start).not.toHaveBeenCalled();
   });
+
+  it("shows what is being said after what is typed while the reader speaks: it cannot be changed, sent or put away until the words are final", async () => {
+    const stub = stubApp();
+    stub.app.doc.record.mockResolvedValue(record([one, two]));
+    stub.app.speech.transcribe.mockImplementation(async (_samples, _about, sofar) => (sofar ? "What does" : "What does this mean?"));
+    const desk = { current: null as Desk | null };
+    render(<Conversation docId="d" desk={desk} />);
+    const flag = () => screen.getByRole("button", { name: /Why divide by the square root\?/ });
+    await userEvent.click(await screen.findByRole("button", { name: /Why divide/ }));
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    await userEvent.type(box, "About attention:");
+    await userEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    await screen.findByRole("button", { name: "Finish recording" });
+    act(() => Array.from({ length: 40 }, () => new Float32Array(800).fill(0.3)).forEach((chunk) => microphone.hear!(chunk)));
+    await waitFor(() => expect(box.value).toBe("About attention: What does"));
+    expect(box.readOnly).toBe(true);
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(stub.app.ask.start).not.toHaveBeenCalled();
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish recording" }));
+    await waitFor(() => expect(box.value).toBe("About attention: What does this mean?"));
+    expect(box.readOnly).toBe(false);
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(stub.app.ask.start).not.toHaveBeenCalled();
+  });
+
+  it("is put away like any other with a recording thrown away: nothing was written", async () => {
+    const stub = stubApp();
+    stub.app.doc.record.mockResolvedValue(record([one, two]));
+    const desk = { current: null as Desk | null };
+    render(<Conversation docId="d" desk={desk} />);
+    const flag = () => screen.getByRole("button", { name: /Why divide by the square root\?/ });
+    await userEvent.click(await screen.findByRole("button", { name: /Why divide/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).readOnly).toBe(false);
+    act(() => desk.current!.aside(desk.current!.seen()));
+    expect(flag().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("is heard with the passage, the questions and the answers of the open question in mind", async () => {
+    const stub = stubApp();
+    stub.app.doc.record.mockResolvedValue(record([one, two]));
+    render(
+      <Reading.Provider value={{ id: "d" }}>
+        <Conversation docId="d" />
+      </Reading.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /Why divide/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Finish recording" }));
+    await waitFor(() => expect(stub.app.speech.transcribe).toHaveBeenCalled());
+    const [, about] = stub.app.speech.transcribe.mock.lastCall!;
+    expect(about).toEqual({ id: "d", said: "scaled by the square root\nWhy divide by the square root?\nBecause large dot products flatten the gradient." });
+  });
 });
 
 describe("the record", () => {
@@ -503,6 +621,33 @@ describe("beside the pages", () => {
     return { pane, edge: 800, slip: 440, flags: 240, wide: false, narrow: false, down: ({ page, y }) => (page - 1) * 1000 + y * 1000, here: () => ({ page: 3, y: 0.25 }), find: async () => [], ...over };
   };
 
+  it("are made wider or narrower by the edge of what is open, a question and a new one alike", async () => {
+    const widen = vi.fn();
+    const { view, panel } = await setup({ questions: [one], begun: false, margin: margin({ widen }) });
+    expect(view.container.querySelector(".edge")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Why divide by the square root\?/ }));
+    const edge = view.container.querySelector<HTMLElement>("[data-flag='1'][data-open] > .edge")!;
+    edge.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(edge, { button: 0, clientX: 800 });
+    fireEvent.pointerMove(edge, { clientX: 740 });
+    expect(widen).toHaveBeenLastCalledWith(500);
+    fireEvent.pointerUp(edge);
+    // The press that took hold of it did not fold the question.
+    expect(screen.getByRole("button", { name: /Why divide by the square root\?/ }).getAttribute("aria-expanded")).toBe("true");
+    view.rerender(panel(1));
+    await waitFor(() => expect(view.container.querySelector(".draft > .edge")).toBeTruthy());
+  });
+
+  it("have no edge to take hold of where their width cannot be changed", async () => {
+    const { view, panel } = await setup({ questions: [one], begun: false, margin: margin() });
+    await userEvent.click(screen.getByRole("button", { name: /Why divide by the square root\?/ }));
+    expect(view.container.querySelector("[data-flag='1'][data-open]")).toBeTruthy();
+    expect(view.container.querySelector(".edge")).toBeNull();
+    view.rerender(panel(1));
+    await waitFor(() => expect(view.container.querySelector(".draft")).toBeTruthy());
+    expect(view.container.querySelector(".edge")).toBeNull();
+  });
+
   it("have the cursor once there is room for them, not while they cannot be seen", async () => {
     const { app } = stubApp();
     app.doc.record.mockResolvedValue(record([one]));
@@ -515,6 +660,84 @@ describe("beside the pages", () => {
     expect(document.activeElement).not.toBe(box);
     view.rerender(beside(1, margin()));
     expect(document.activeElement).toBe(box);
+  });
+
+  it("puts a new question away when what began it is pressed again with nothing written: not once something is written, and not when a passage was selected meanwhile", async () => {
+    const { view, panel, box } = await setup({ questions: [one], margin: margin() });
+    view.rerender(panel(2));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.rerender(panel(3));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // A passage selected since is what the reader now asks about.
+    view.rerender(panel(4, selection));
+    expect(screen.getByPlaceholderText("Ask about the selection")).toBeTruthy();
+    view.rerender(panel(5, selection));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.rerender(panel(6, selection));
+    await userEvent.type(box(), "What is this?");
+    view.rerender(panel(7, selection));
+    expect(box().value).toBe("What is this?");
+  });
+
+  it("begins a question, and puts none away, when asking is chosen from where the one begun before could not be seen", async () => {
+    const { view, panel } = await setup({ questions: [one], margin: margin() });
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // Under the notebook: the press that asks takes the notebook away with it.
+    view.rerender(panel(1, null, null, { folded: true }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.rerender(panel(2, null, null, { unseen: true }));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // Seen, it is put away by the same press, as before.
+    view.rerender(panel(3));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("is put away when the page is made so large that it lies over the page, and not when the pages were only given less room, though their pane still reaches as far as it did", async () => {
+    const pane = document.createElement("div");
+    Object.defineProperty(pane, "clientHeight", { value: 700 });
+    Object.defineProperty(pane, "clientWidth", { value: 1500 });
+    // In the document, as the pane is: only there is its room told.
+    document.body.append(pane);
+    const { view, panel } = await setup({ questions: [one], begun: false, margin: margin({ pane }) });
+    const flag = () => screen.getByRole("button", { name: /Why divide by the square root\?/ });
+    await userEvent.click(flag());
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+    // A column is opened beside the pages. Until they have gone over to their new place their pane reaches under it,
+    // as wide as before: the room in it is what has changed, and the question stays, over the page now.
+    pane.style.paddingRight = "440px";
+    view.rerender(panel(0, null, null, { margin: margin({ pane, narrow: true }) }));
+    await act(async () => {});
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+    // The column is put away again, and then the print is made larger in the room there is: that is the reader making
+    // the page lie under the question, which goes to its flag.
+    pane.style.paddingRight = "";
+    view.rerender(panel(0, null, null, { margin: margin({ pane }) }));
+    await act(async () => {});
+    expect(flag().getAttribute("aria-expanded")).toBe("true");
+    view.rerender(panel(0, null, null, { margin: margin({ pane, narrow: true }) }));
+    await waitFor(() => expect(flag().getAttribute("aria-expanded")).toBe("false"));
+    pane.remove();
+  });
+
+  it("begins a question where the reader is when the one begun before lies pages away: over the page it goes with the page", async () => {
+    const at = margin({ narrow: true });
+    const { view, panel } = await setup({ questions: [one], margin: at });
+    const place = (top: number, bottom: number) => () => ({ top, bottom, left: 0, right: 600, width: 600, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    at.pane.getBoundingClientRect = place(60, 760);
+    // The pages were scrolled on, and it went up with them, out of the window.
+    screen.getByPlaceholderText("Ask a question").getBoundingClientRect = place(-900, -860);
+    view.rerender(panel(2));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
+    // Where it can be seen, the same press puts it away.
+    screen.getByPlaceholderText("Ask a question").getBoundingClientRect = place(300, 340);
+    view.rerender(panel(3));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("keeps the field of an empty list, which no button brought, when asking is chosen", async () => {
+    const { view, panel } = await setup();
+    view.rerender(panel(2));
+    expect(screen.getByPlaceholderText("Ask a question")).toBeTruthy();
   });
 
   it("says when there is something the pages must make room for, and when there no longer is", async () => {
@@ -553,6 +776,83 @@ describe("beside the pages", () => {
     // The passage begins at 1400.
     expect(pane.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 1384 }));
     expect(top(1)).toBe(`0px ${Math.round(1400 + BOX.h * 1000 + 8)}px`);
+  });
+
+  /** A pane 700 high over the pages, scrolled to `top`. The passage of `selection` is from 1400 to 1420. */
+  const scrolledTo = (top: number) => {
+    const pane = document.createElement("div");
+    Object.defineProperty(pane, "clientHeight", { value: 700 });
+    Object.defineProperty(pane, "scrollHeight", { value: 5000 });
+    pane.scrollTop = top;
+    pane.scrollTo = vi.fn();
+    return pane;
+  };
+  /** As the page is told to stand one whose foot is held this far down, whatever its height. */
+  const standingOn = (foot: number) => `0px calc(-100% + ${foot}px)`;
+  /** Makes an open question as tall as this when all of it is shown. */
+  const whole = (tall: number) =>
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".slip > :first-child") ? tall - 8 : 0;
+    });
+
+  it("lying over the page, stands right under its passage where all of it can be read, though there is more room above", async () => {
+    // 256 below the passage, 376 above it.
+    const { view, panel } = await setup({ begun: false, margin: margin({ pane: scrolledTo(1000), narrow: true }) });
+    view.rerender(panel(1, selection));
+    expect(top(0)).toBe("0px 1428px");
+    cleanup();
+    const tall = whole(200);
+    await setup({ questions: [{ ...one, anchor: selection.anchor, boxes: [BOX] }], begun: false, margin: margin({ pane: scrolledTo(1000), narrow: true }) });
+    await userEvent.click(screen.getByRole("button", { name: /Why divide by the square root\?/ }));
+    expect(top(1)).toBe("0px 1428px");
+    tall.mockRestore();
+  });
+
+  it("lying over the page with no room below its passage, stands on it, its foot just above, and has the passage brought to the top once it is sent", async () => {
+    // 56 below the passage, 576 above it.
+    const pane = scrolledTo(800);
+    const { view, panel, box } = await setup({ begun: false, margin: margin({ pane, narrow: true }) });
+    view.rerender(panel(1, selection));
+    const draft = document.querySelector<HTMLElement>('[data-flag="0"]')!;
+    // However tall it is, and however much is written in it, it ends 8 above where the passage begins.
+    expect(draft.style.translate).toBe(standingOn(1392));
+    expect(draft.style.maxHeight).toBe("576px");
+    expect(pane.scrollTo).not.toHaveBeenCalled();
+    // Its answer would have it rise a line at a time: it is read under the passage.
+    await userEvent.type(box(), "What is this?{Enter}");
+    expect(pane.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 1384 }));
+    expect(top(1)).toBe("0px 1428px");
+  });
+
+  it("lying over the page, one that has its answer and is too tall to go under its passage stands on it, until something more is asked in it", async () => {
+    // 256 below the passage, 376 above it.
+    const tall = whole(300);
+    const pane = scrolledTo(1000);
+    await setup({ questions: [{ ...one, anchor: selection.anchor, boxes: [BOX] }], begun: false, margin: margin({ pane, narrow: true }) });
+    await userEvent.click(screen.getByRole("button", { name: /Why divide by the square root\?/ }));
+    const slip = document.querySelector<HTMLElement>("[data-open]")!;
+    expect(slip.style.translate).toBe(standingOn(1392));
+    expect(slip.style.maxHeight).toBe("376px");
+    expect(pane.scrollTo).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByPlaceholderText("Ask a follow-up"), "And then?{Enter}");
+    expect(pane.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 1384 }));
+    expect(top(1)).toBe("0px 1428px");
+    tall.mockRestore();
+  });
+
+  it("lying over the page where the pages end too soon for its passage to be brought up, is read above it as far as the top once it is sent", async () => {
+    const pane = document.createElement("div");
+    Object.defineProperty(pane, "clientHeight", { value: 700 });
+    Object.defineProperty(pane, "scrollHeight", { value: 1500 });
+    pane.scrollTop = 800;
+    pane.scrollTo = vi.fn();
+    const { view, panel, box } = await setup({ begun: false, margin: margin({ pane, narrow: true }) });
+    view.rerender(panel(1, selection));
+    expect(top(0)).toBe(standingOn(1392));
+    await userEvent.type(box(), "What is this?{Enter}");
+    expect(pane.scrollTo).not.toHaveBeenCalled();
+    expect(top(1)).toBe("0px 816px");
+    expect(document.querySelector<HTMLElement>("[data-open]")!.style.maxHeight).toBe("576px");
   });
 
   it("does not leave half of a flag to be seen from under an open question", async () => {
@@ -918,6 +1218,36 @@ describe("suggested questions", () => {
     expect(led("1. Read it once.\n2. Close it.\n\nThe gap is what helps.")).toBe(false);
   });
 
+  it("sets a list as one, each item with its mark beside its words, and what is stressed in it stressed", () => {
+    render(<TurnView turn={turn({ question: "How?", answer: "It takes three stages.\n\nThe stages:\n1. **Prepared cells.** K562 cells [p. 1].\n2. One guide in each.\n\n- a point\n- another\n\nThat is all." })} arriving={false} collection={undefined} onPage={vi.fn()} />);
+    const answer = document.querySelector(".answer")!;
+    expect([...answer.children].map((el) => el.tagName)).toEqual(["P", "P", "OL", "UL", "P"]);
+    const steps = [...answer.querySelectorAll("ol > li")];
+    expect(steps.map((li) => li.querySelector(".mark")!.textContent)).toEqual(["1.", "2."]);
+    expect(steps[0]!.querySelector("strong")!.textContent).toBe("Prepared cells.");
+    expect(steps[0]!.querySelector(".cite")!.textContent).toBe("p. 1");
+    expect(steps[1]!.textContent).toBe("2.One guide in each.");
+    expect([...answer.querySelectorAll("ul > li")].map((li) => li.textContent)).toEqual(["–a point", "–another"]);
+    // The line that leads to them is a paragraph like any other, and no asterisk is left anywhere.
+    expect(answer.children[1]!.textContent).toBe("The stages:");
+    expect(answer.textContent).not.toContain("*");
+  });
+
+  it("shows what is being stressed without its marks while the answer is arriving", () => {
+    render(<TurnView turn={turn({ question: "How?", answer: "It is silenced.\n\nThe cells make **dCas9-KR" })} arriving collection={undefined} />);
+    expect(document.querySelector(".answer strong")!.textContent).toBe("dCas9-KR");
+    expect(document.querySelector(".answer")!.textContent).not.toContain("*");
+  });
+
+  it("shows what an answer was stressing when it was stopped as it stood then, without its marks", () => {
+    render(<TurnView turn={turn({ question: "How?", answer: "It is silenced.\n\nThe cells make **dCas9-KR", status: "stopped" })} arriving={false} collection={undefined} />);
+    expect(document.querySelector(".answer strong")!.textContent).toBe("dCas9-KR");
+    expect(document.querySelector(".answer")!.textContent).not.toContain("*");
+    cleanup();
+    render(<TurnView turn={turn({ question: "How?", answer: "It is silenced.\n\nThe cells make **dCas9-KR", status: "failed", error: "The connection was lost." })} arriving={false} collection={undefined} />);
+    expect(document.querySelector(".answer")!.textContent).not.toContain("*");
+  });
+
   it("says under an answer that a later one put it right", async () => {
     const talk: Question = { n: 1, anchor: null, turns: [turn({ question: "Where does it cross?", answer: "At 10%." }), turn({ question: "Sure?", answer: "No, 27%.", core: { gist: "At 27%.", rests: [], corrects: "1" } })] };
     await setup({ questions: [talk], begun: false });
@@ -1090,5 +1420,69 @@ describe("in a document of one page", () => {
       </OnePage.Provider>,
     );
     expect(container.textContent).toBe("It firms “as they do”. Then it dries.");
+  });
+});
+
+describe("a question begun with words to open it", () => {
+  /** The questions of a document that has none, where a new one can be begun: with words at its head, or with none. */
+  const ready = async () => {
+    const stub = stubApp();
+    stub.app.doc.record.mockResolvedValue(record());
+    const panel = (attention: number, opening: string | null = null) => <Conversation docId="d" selection={selection} attention={attention} opening={opening} />;
+    const view = render(panel(0));
+    await waitFor(() => expect(stub.app.providers.list).toHaveBeenCalled());
+    await act(async () => {});
+    const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
+    await waitFor(() => expect(box().disabled).toBe(false));
+    return { ...stub, begin: (attention: number, opening: string | null = null) => view.rerender(panel(attention, opening)), box };
+  };
+
+  it("has them at the head of its field, and the reader goes on from there", async () => {
+    const { app, begin, box } = await ready();
+    begin(1, "“它的第二句” ");
+    expect(box().value).toBe("“它的第二句” ");
+    expect(document.activeElement).toBe(box());
+    expect([box().selectionStart, box().selectionEnd]).toEqual([8, 8]);
+    await userEvent.keyboard("指什么？{Enter}");
+    expect(app.ask.start.mock.calls[0]![0]).toMatchObject({ anchor: selection.anchor, question: "“它的第二句” 指什么？" });
+  });
+
+  it("puts them before what the reader had left typed there", async () => {
+    const { begin, box } = await ready();
+    begin(1);
+    await userEvent.type(box(), "Why is that?");
+    begin(2, "“它的第二句” ");
+    expect(box().value).toBe("“它的第二句” Why is that?");
+  });
+
+  it("does not keep them for the question begun next, when the reader wrote nothing after them", async () => {
+    const { begin, box } = await ready();
+    begin(1, "“第一句” ");
+    expect(box().value).toBe("“第一句” ");
+    // They are the app's until the reader goes on from them: nothing is kept of them for another day.
+    expect(typedLeft("d")).toEqual({});
+    begin(2, "“第二句” ");
+    expect(box().value).toBe("“第二句” ");
+    begin(3);
+    expect(box().value).toBe("");
+    // What the reader wrote themselves stays, whatever is put before it and taken away again.
+    await userEvent.type(box(), "Why?");
+    begin(4, "“第三句” ");
+    expect(box().value).toBe("“第三句” Why?");
+    begin(5);
+    expect(box().value).toBe("Why?");
+    // Gone on from, they are the reader's own words, and kept as such.
+    begin(6, "“第四句” ");
+    await userEvent.type(box(), " And how?");
+    expect(typedLeft("d")).toEqual({ 0: "“第四句” Why? And how?" });
+    begin(7);
+    expect(box().value).toBe("“第四句” Why? And how?");
+  });
+
+  it("is begun as before when there are none", async () => {
+    const { begin, box } = await ready();
+    begin(1);
+    expect(box().value).toBe("");
+    expect(box().placeholder).toBe("Ask about the selection");
   });
 });

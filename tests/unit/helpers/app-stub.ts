@@ -1,13 +1,15 @@
 import { vi } from "vitest";
 import type { AppApi } from "../../../src/shared/api";
 import type { SpeechProgress } from "../../../src/shared/api";
+import type { Translating } from "../../../src/shared/translation";
 import type { AskUpdate, MapUpdate } from "../../../src/shared/types";
 
-/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface. */
+/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface, and `pushTranslating` the blocks there are of a page being translated. */
 export function stubApp() {
   const listeners = new Set<(u: AskUpdate) => void>();
   const maps = new Set<(u: MapUpdate) => void>();
   const downloads = new Set<(p: SpeechProgress) => void>();
+  const translating = new Set<(made: Translating) => void>();
   const app = {
     keys: { onShow: vi.fn<AppApi["keys"]["onShow"]>(() => () => {}) },
     whole: { scale: vi.fn() },
@@ -28,10 +30,12 @@ export function stubApp() {
       allow: vi.fn<AppApi["topics"]["allow"]>(async (on) => ({ on, topics: [], left: 0 })),
       sort: vi.fn<AppApi["topics"]["sort"]>(async () => ({ on: true, topics: [], left: 0 })),
       split: vi.fn<AppApi["topics"]["split"]>(async () => ({ on: true, topics: [], left: 0 })),
+      create: vi.fn<AppApi["topics"]["create"]>(async () => ({ on: true, topics: [], left: 0 })),
       rename: vi.fn<AppApi["topics"]["rename"]>(async () => ({ on: true, topics: [], left: 0 })),
       merge: vi.fn<AppApi["topics"]["merge"]>(async () => ({ on: true, topics: [], left: 0 })),
       setCover: vi.fn<AppApi["topics"]["setCover"]>(async () => ({ on: true, topics: [], left: 0 })),
       move: vi.fn<AppApi["topics"]["move"]>(async () => ({ on: true, topics: [], left: 0 })),
+      remove: vi.fn<AppApi["topics"]["remove"]>(async () => ({ on: true, topics: [], left: 0 })),
     },
     doc: {
       record: vi.fn<AppApi["doc"]["record"]>(),
@@ -48,6 +52,7 @@ export function stubApp() {
       export: vi.fn<AppApi["doc"]["export"]>(async () => "Doc, notes.pdf"),
       removeNote: vi.fn<AppApi["doc"]["removeNote"]>(async () => {}),
       restoreNote: vi.fn<AppApi["doc"]["restoreNote"]>(),
+      setOutNote: vi.fn<AppApi["doc"]["setOutNote"]>(async () => null),
     },
     collection: {
       list: vi.fn<AppApi["collection"]["list"]>(async () => []),
@@ -71,6 +76,17 @@ export function stubApp() {
       onUpdate: vi.fn<AppApi["ask"]["onUpdate"]>((cb) => {
         listeners.add(cb);
         return () => void listeners.delete(cb);
+      }),
+    },
+    translate: {
+      language: vi.fn<AppApi["translate"]["language"]>(async () => "en"),
+      choose: vi.fn<AppApi["translate"]["choose"]>(async () => {}),
+      kept: vi.fn<AppApi["translate"]["kept"]>(async () => ({})),
+      page: vi.fn<AppApi["translate"]["page"]>(async () => ({ state: "none" })),
+      stop: vi.fn<AppApi["translate"]["stop"]>(async () => {}),
+      onTranslating: vi.fn<AppApi["translate"]["onTranslating"]>((cb) => {
+        translating.add(cb);
+        return () => void translating.delete(cb);
       }),
     },
     explain: {
@@ -130,7 +146,7 @@ export function stubApp() {
       showSaved: vi.fn<AppApi["outside"]["showSaved"]>(async () => {}),
     },
     speech: {
-      status: vi.fn<AppApi["speech"]["status"]>(async () => ({ ready: true, model: { name: "Whisper small", bytes: 251_846_613, source: "huggingface.co" } })),
+      status: vi.fn<AppApi["speech"]["status"]>(async () => ({ ready: true, keepsUp: true, model: { name: "Whisper large-v3-turbo", bytes: 1_087_527_940, source: "huggingface.co" } })),
       download: vi.fn<AppApi["speech"]["download"]>(async () => {}),
       onProgress: vi.fn<AppApi["speech"]["onProgress"]>((cb) => {
         downloads.add(cb);
@@ -141,5 +157,5 @@ export function stubApp() {
     },
   } satisfies AppApi;
   window.app = app;
-  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)) };
+  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)), pushTranslating: (made: Translating) => translating.forEach((l) => l(made)) };
 }

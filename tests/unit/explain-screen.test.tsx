@@ -301,7 +301,7 @@ describe("explaining a document in one's own words", () => {
 
   it("goes over to typing, and says why, when it cannot listen", async () => {
     const { app } = await open({ starters });
-    app.speech.status.mockResolvedValueOnce({ ready: false, model: { name: "m", bytes: 1, source: "s" } });
+    app.speech.status.mockResolvedValueOnce({ ready: false, keepsUp: false, model: { name: "m", bytes: 1, source: "s" } });
     await press("Speak");
     expect((await screen.findByRole("alert")).textContent).toContain("speech model");
     expect(box()).toBeTruthy();
@@ -311,7 +311,7 @@ describe("explaining a document in one's own words", () => {
 
   it("adds what was dictated to what was typed meanwhile, and to the question it was said about", async () => {
     const { app } = await open({ starters });
-    app.speech.status.mockResolvedValueOnce({ ready: false, model: { name: "m", bytes: 1, source: "s" } });
+    app.speech.status.mockResolvedValueOnce({ ready: false, keepsUp: false, model: { name: "m", bytes: 1, source: "s" } });
     await press("Speak");
     const dictate = async () => {
       let heard!: (text: string) => void;

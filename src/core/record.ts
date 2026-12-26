@@ -108,9 +108,19 @@ export function addNote(rec: DocRecord, input: NoteInput, now: Date, sentence: s
 export function editNote(rec: DocRecord, id: number, change: NoteChange): { rec: DocRecord; note: Note } {
   const old = (rec.notes ?? []).find((n) => n.id === id);
   if (!old) throw new Error(`This document has no note ${id}.`);
-  const note: Note = { ...old, ...(change.text !== undefined ? { text: change.text.trim() } : {}), ...(change.color && old.anchor ? { color: change.color } : {}) };
+  // Words the reader has changed are theirs: what they wrote before an AI set it out is kept no longer.
+  const { wrote: _wrote, ...theirs } = old;
+  const note: Note = { ...(change.text !== undefined ? theirs : old), ...(change.text !== undefined ? { text: change.text.trim() } : {}), ...(change.color && old.anchor ? { color: change.color } : {}) };
   if (!note.anchor && !note.text) throw new Error("A note needs a passage or some words.");
   return { rec: { ...rec, notes: (rec.notes ?? []).map((n) => (n.id === id ? note : n)) }, note };
+}
+
+/** Puts what an AI set out of a note in its place, and keeps the reader's words beside it. Null when the note is gone or no longer says `wrote`. */
+export function setOutNote(rec: DocRecord, id: number, wrote: string, text: string): { rec: DocRecord; note: Note } | null {
+  const old = (rec.notes ?? []).find((n) => n.id === id);
+  if (!old || old.text !== wrote) return null;
+  const note: Note = { ...old, text, wrote };
+  return { rec: { ...rec, notes: rec.notes!.map((n) => (n.id === id ? note : n)) }, note };
 }
 
 export function removeNote(rec: DocRecord, id: number): DocRecord {

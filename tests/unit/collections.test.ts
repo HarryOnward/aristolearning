@@ -102,6 +102,13 @@ describe("a collection", () => {
     expect(await cols.search(" ")).toEqual([]);
   });
 
+  it("finds words of an answer across what the answer stresses, and shows them without its marks", async () => {
+    const made = await cols.create("Attention", [a, b], at(10));
+    const dir = join(tmp, "collections", made.id);
+    await saveRecord(dir, { ...(await loadCollection(dir)), questions: [{ n: 1, anchor: null, turns: [{ question: "Do they agree?", answer: "Only on the **town council** of 1921.", status: "done", provider: "p", asked: "1" }] }] });
+    expect(await cols.search("council of 1921")).toEqual([{ id: made.id, collection: true, inTitle: false, in: "answer", asked: { n: 1, i: 0 }, snippet: "Only on the town council of 1921." }]);
+  });
+
   it("can be renamed", async () => {
     const made = await cols.create("Old", [a, b], at(10));
     expect(await cols.rename(made.id, "  New   name ")).toBe("New name");

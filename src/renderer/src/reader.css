@@ -28,12 +28,27 @@
   font-size: var(--small);
 }
 
+/* The translation has a column of its own at the right of the window, `--t` wide and none while it is not shown. The pages
+   are arranged in what is left, as in a window that much narrower, and what lies over them keeps to their side. */
+.reader > .pdf {
+  margin-right: var(--t, 0px);
+}
+
+/* While a page, or what stands beside it, is still on its way out of the column's place, the pane reaches under the
+   column as it did, so that no part of it is cut off before it has left. The room the pages are arranged in is the new
+   one from the start: who asks how much room they have asks for that (roomIn, in glide.ts), not for the pane's width. */
+.reader > .pdf[data-leaving] {
+  margin-right: 0;
+  padding-right: var(--t, 0px);
+}
+
 /* Why something on the page could not be done. */
 .reader .problem-strip {
   position: absolute;
   z-index: 5;
   bottom: 16px;
   left: 24px;
+  max-width: calc(100% - 48px - var(--t, 0px));
   padding: 10px 16px;
   border-radius: var(--round);
   background: var(--paper);
@@ -46,7 +61,7 @@
   position: absolute;
   z-index: 5;
   bottom: 24px;
-  left: 50%;
+  left: calc((100% - var(--t, 0px)) / 2);
   align-items: center;
   gap: 12px;
   padding: 6px 6px 6px 16px;
@@ -79,7 +94,7 @@
 
 /* The notebook: a sheet laid over the margin. The page beside it stays as it is. */
 /* What is beside the page is enlarged with it, for whoever needs larger print. */
-.reader :is(.margin, .leaf, .map, .explain) {
+.reader :is(.margin, .leaf, .map, .explain, .translation) {
   --small: calc(14px * var(--print));
   --body: calc(16px * var(--print));
   --lead: calc(17px * var(--print));
@@ -87,12 +102,12 @@
 }
 
 /* What stands in the window's corner does not lie on the buttons at its foot. */
-body:has(> .trouble) .reader .leaf {
+body:has(> .trouble) .reader :is(.leaf, .translation) {
   bottom: 84px;
 }
 
 /* What shares the window with the pages is, though, only as far as the window carries it: in a small one it would be all there is to see. */
-.reader :is(.margin, .leaf) {
+.reader :is(.margin, .leaf, .translation) {
   --small: clamp(14px, 1.1vw, calc(14px * var(--print)));
   --body: clamp(16px, 1.25vw, calc(16px * var(--print)));
   --lead: clamp(17px, 1.33vw, calc(17px * var(--print)));
@@ -102,10 +117,10 @@ body:has(> .trouble) .reader .leaf {
   position: absolute;
   z-index: 4;
   top: 60px;
-  right: 16px;
+  right: calc(16px + var(--t, 0px));
   bottom: 16px;
   width: calc(var(--slip, 440px) - 20px);
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 32px - var(--t, 0px));
   border-radius: var(--slip-round);
   background: var(--paper);
   box-shadow: var(--float);
@@ -119,8 +134,14 @@ body:has(> .trouble) .reader .leaf {
 
 /* Made large, it has all the room under the bar, its words in a column no wider than is good to read. The pages keep their place behind it. */
 .reader .leaf[data-large] {
+  right: 16px;
   left: 16px;
   width: auto;
+  max-width: none;
+}
+
+.reader:has(> .leaf[data-large]) > .undo-strip {
+  left: 50%;
 }
 
 .reader .leaf[data-large] header {
@@ -154,13 +175,39 @@ body:has(.leaf[data-large]) .sound {
   visibility: hidden;
 }
 
+/* The translation: a sheet of the pages' own paper, which comes as the notebook does. What is on it is in translation.css. */
+.reader > .translation {
+  position: absolute;
+  z-index: 3;
+  top: 60px;
+  right: 16px;
+  bottom: 16px;
+  width: calc(var(--t) - 24px);
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--lift);
+  transition: opacity 150ms ease, translate 200ms var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
 /* Set by the PDF view while a selection is being dragged out of the pages. */
-body.selecting-pages .reader :is(.bar, .leaf, .margin) {
+body.selecting-pages .reader :is(.bar, .leaf, .margin, .translation) {
+  user-select: none;
+}
+
+/* And by the translation while one is being dragged out of its blocks: nothing else shows as selected, whatever the
+   pointer passes over, and the sheet keeps the selection to its blocks when the button is let go. The pages' words say
+   of themselves that they can be selected, so they are told as well as the pages. */
+body.selecting-translation .reader :is(.bar, .leaf, .margin, .pdf, .pdf .textLayer :is(span, br), .translation > header, .translation .words > :not(.blocks)) {
   user-select: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reader :is(.leaf, .undo-strip) {
+  .reader :is(.leaf, .undo-strip, .translation) {
     transition: none;
   }
 }

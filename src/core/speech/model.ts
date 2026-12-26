@@ -22,22 +22,24 @@ export interface SpeechModel {
 }
 
 /**
- * Whisper "small", multilingual, 8-bit weights. Sizes and checksums are those the repository lists for this
- * revision; a revision never changes, so they stay true for as long as the revision is the one named here.
+ * Whisper "large-v3-turbo", multilingual, 8-bit weights: the large model's hearing with a short decoder, which gets names and terms
+ * right far more often than the smaller models do. Sizes are those the repository lists for this revision, and so are the checksums
+ * of the two weight files; those of the small files are of the files as they came, each of which had the id git gives it there.
+ * A revision never changes, so all of it stays true for as long as the revision is the one named here.
  */
-export const WHISPER_SMALL: SpeechModel = {
-  id: "onnx-community/whisper-small",
-  name: "Whisper small",
+export const WHISPER_TURBO: SpeechModel = {
+  id: "onnx-community/whisper-large-v3-turbo",
+  name: "Whisper large-v3-turbo",
   source: "huggingface.co",
-  revision: "36050c46d777d46dc4b5f43f6d90574fc38f8732",
+  revision: "360ebcde2559d60bb474678be3c1de9ef347d01a",
   files: [
-    { path: "config.json", bytes: 2227, sha256: "457854d452f17661e197d74aee12b8e74fb75ba30ebfaa7426d0d61ea1e08a18" },
-    { path: "generation_config.json", bytes: 3893, sha256: "f538b28220c6a6d6f1af1458d4141cacb4ef4963df3de98a19490440c412ddf0" },
-    { path: "preprocessor_config.json", bytes: 339, sha256: "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d" },
-    { path: "tokenizer.json", bytes: 2_480_466, sha256: "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566" },
-    { path: "tokenizer_config.json", bytes: 282_683, sha256: "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce" },
-    { path: "onnx/encoder_model_quantized.onnx", bytes: 92_326_160, sha256: "a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92" },
-    { path: "onnx/decoder_model_merged_quantized.onnx", bytes: 156_750_845, sha256: "ec07c3cbb64172c39791e26ee870a65ac22b458c36722bfe2776b3dbf741e0c9" },
+    { path: "config.json", bytes: 1332, sha256: "35cd83669f75bc2867f3b3a4461850392d5e308cd6ea951c3700539883c28df1" },
+    { path: "generation_config.json", bytes: 3897, sha256: "16f95291d2f47c944d3c2b19390bba7965666555c1ea2a0bdc850d1fab45612f" },
+    { path: "preprocessor_config.json", bytes: 340, sha256: "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711" },
+    { path: "tokenizer.json", bytes: 2_480_617, sha256: "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca" },
+    { path: "tokenizer_config.json", bytes: 282_843, sha256: "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389" },
+    { path: "onnx/encoder_model_quantized.onnx", bytes: 644_822_195, sha256: "d2f853dc3254fdc0079f55dd4433ea716ac98ec5574d3b475f288f2a77cebba9" },
+    { path: "onnx/decoder_model_merged_quantized.onnx", bytes: 439_936_716, sha256: "61481bd3be3a445d5a4b9070e8f8b2c6cc4fbbbbdc9f0e7ed048a132b8b84e0d" },
   ],
 };
 

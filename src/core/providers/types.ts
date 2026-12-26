@@ -60,6 +60,16 @@ export interface ComparingRequest {
   said: string;
 }
 
+/** One page of a document, to be translated (see shared/translation.ts for the form of the answer). */
+export interface TranslatingRequest {
+  title: string;
+  page: number;
+  text: string;
+  /** The end of the page before and the beginning of the page after, at most 600 characters each: a sentence may run over. */
+  before: string;
+  after: string;
+}
+
 /** Everything a provider is given for one question. Each request stands alone: no session is carried between them. */
 export interface AskRequest {
   /** The document's folder. The agent runs here and may read files in it. */
@@ -99,8 +109,12 @@ export interface AskRequest {
    * `placing`, that needs no document; the reader is waiting.
    */
   comparing?: ComparingRequest;
+  /** Set when what is wanted is a note of the reader's set out, as plain text, with nothing in it changed. A small request: all it needs is here. */
+  tidying?: { note: string };
   /** Set when what is wanted is which topics some of the library's documents belong under, as JSON. A small request, like `placing`: all it needs is here. */
   sorting?: SortingRequest;
+  /** Set when what is wanted is a page in another language, `language`. It needs no document and no tools, and is answered by the model that answers questions. */
+  translating?: TranslatingRequest;
   /**
    * Set when the question is put to a collection: its documents. `cwd` is then the collection's folder,
    * and `textFile`, `anchor` and `pageText` are null.

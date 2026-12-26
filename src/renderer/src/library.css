@@ -67,8 +67,10 @@
   pointer-events: none;
 }
 
+/* A hint too long for the field ends in an ellipsis. */
 .library .find .line {
   padding: 9px 14px 9px 38px;
+  text-overflow: ellipsis;
 }
 
 .library .find input::placeholder {
@@ -78,6 +80,20 @@
 /* The system's clear button is blue; here it is the colour of the text. */
 .library .find input::-webkit-search-cancel-button {
   filter: grayscale(1) brightness(0.6);
+}
+
+/* Select, which says Cancel while documents are ticked: the two words lie one over the other, and only one is seen. */
+.library .find .sel {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.library .find .sel > span {
+  grid-area: 1 / 1;
+}
+
+.library .find .sel > [aria-hidden] {
+  visibility: hidden;
 }
 
 .library .tally,
@@ -119,6 +135,44 @@
   background: var(--tint);
 }
 
+/*
+ * A document's row is dragged to a folder: it is pale where it lay until it is let go, and the folder it is held over says
+ * that it takes it. The pointer was last seen on the row, which is not pointed at for that.
+ */
+.docs .row[data-carried] {
+  background: none;
+  opacity: 0.5;
+}
+
+.docs .row[data-over] {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+/*
+ * What is carried, drawn off the page for the system to take its picture from: the row's own book and name on a card, lifted
+ * off the list. The room around the card is for its shadow, which the picture would cut off otherwise.
+ */
+.carried {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+  padding: 8px 28px 44px;
+}
+
+.carried > .doc {
+  max-width: 420px;
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+/* A name too long for the card is cut short: the card is as high as a row. */
+.carried .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .doc {
   display: flex;
   flex: 1;
@@ -132,12 +186,69 @@
   text-align: left;
 }
 
-/* What can be done to a document stands where its count was, once the row is pointed at or reached by keyboard. */
+/*
+ * A row with things to do. They stand where its count was, once the row is pointed at or reached by keyboard, and the row's
+ * last column is as wide as the wider of the two: no name runs under either, however long the words are in the reader's
+ * language, and no name moves when they come.
+ */
+.docs .row:has(> .doings) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.docs .row:has(> .doings) > * {
+  grid-row: 1;
+}
+
+/* What is pressed to open it reaches to the row's end; a document's lays its count in the last column. */
+.docs .row:has(> .doings) > .doc,
+.docs .row:has(> .doings) > .topic {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+
+.docs .row:has(> .doings) > .of-book + .doc {
+  grid-column: 2 / -1;
+}
+
+.docs .row:has(> .doings) > .doc.broken {
+  display: block;
+  grid-column: 1 / 3;
+}
+
+.docs .row:has(> .doings) .count {
+  grid-column: -2;
+  justify-self: end;
+}
+
+/* Over the count, which is out of sight then and would still take the press. */
 .docs .doings {
   display: flex;
-  position: absolute;
-  right: 4px;
+  position: relative;
+  z-index: 1;
+  grid-column: 3;
+  justify-self: end;
+  margin-right: 4px;
   opacity: 0;
+  white-space: nowrap;
+}
+
+/*
+ * A folder's books stand as far as the row's end. They draw back from where the things to do come only while those are shown:
+ * until then these take no room of the row, and wait at its end, where they come.
+ */
+.topics .row > .doings {
+  position: absolute;
+  right: 0;
+  grid-column: auto;
+}
+
+.topics .row:hover > .doings,
+.topics .row > .doings:has(:focus-visible, [aria-expanded="true"]) {
+  position: relative;
+  right: auto;
+  grid-column: 3;
 }
 
 .docs .doings .quiet:hover {
@@ -154,15 +265,13 @@
   opacity: 0;
 }
 
-/* The place for them is kept free, so that no name runs under them. */
-.docs .row:has(.doings) .what,
-.docs .row:has(.doings) .broken {
-  margin-right: 148px;
+/* Nothing is done to a row while it is carried: its count stays, as when it is not pointed at. */
+.docs .row[data-carried] .doings {
+  opacity: 0;
 }
 
-.docs .row:has(.doings) .count:not(.none-yet) {
-  position: absolute;
-  right: 12px;
+.docs .row[data-carried] .count {
+  opacity: 1;
 }
 
 /* Asked in place of the row, before what was in it goes. */
@@ -179,6 +288,15 @@
   flex: 1;
   margin-right: 8px;
   overflow-wrap: anywhere;
+}
+
+/*
+ * What is asked in a row's place stands in the middle of the height the row had, which the row keeps (set on it when one of its
+ * actions was pressed), so nothing under it moves. A sentence that needs more lines than that still has them.
+ */
+.docs .row[data-kept] > .naming,
+.docs .row[data-kept] > .leaving {
+  padding-block: 0;
 }
 
 /* A book seen from the front: its cover, and the flag of a question standing out of it. */
@@ -324,36 +442,46 @@
   padding: 9px 12px;
 }
 
-/* Files held over the library: the whole of it is where they land. */
-.library.dropping {
-  background: var(--tint);
+/*
+ * Files held over the window: the whole of it is where they land. It dims and frosts a little, so that what is
+ * beneath is still known for the library, and the words in the middle say what to do. It takes no press: what is
+ * let go falls through it onto the window. Half ink is the least under which white words of this size can be read
+ * on the white sheet.
+ */
+.drop-veil {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  background: rgb(27 28 32 / 50%);
+  color: var(--paper);
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  transition: opacity 140ms var(--ease);
 }
 
-.library .drop-here {
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border-radius: var(--round);
-  background: var(--paper);
-  font-weight: 500;
+@starting-style {
+  .drop-veil {
+    opacity: 0;
+  }
 }
 
-/* Making a collection: the documents are ticked in the list below. */
-.library .picking {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 8px 8px 8px 16px;
-  border-radius: var(--slip-round);
-  background: var(--paper);
-  box-shadow: var(--lift);
+@media (prefers-reduced-motion: reduce) {
+  .drop-veil {
+    transition: none;
+  }
 }
 
-.library .picking p {
-  flex: 1;
-}
-
-.library .picking .tally {
+/*
+ * Select: documents are ticked in the list, to be asked together or moved. How many are ticked stands with the two buttons at
+ * the end of the title's line, where the buttons that add were.
+ */
+.library .tools .tally {
   margin-right: 8px;
 }
 
@@ -361,11 +489,83 @@
   cursor: default;
 }
 
-.doc.pick input {
+/* A box takes its own width and no more, so that what stands under a folder's name stands exactly under it. */
+.doc.pick input,
+.docs .row.group .pick-all input {
   flex: none;
   width: 16px;
   height: 16px;
+  margin: 0;
   accent-color: var(--ink);
+}
+
+/* A folder's row stays as it is and gains a box that ticks all that is in it; its name stands where a document's book stands. */
+.docs .row.group .pick-all {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  padding-left: 12px;
+}
+
+.docs .row.group .topic {
+  padding-left: 16px;
+}
+
+/* Pressing the row opens the folder out where it stands. */
+.docs .row.group .topic svg {
+  flex: none;
+  color: var(--ink-2);
+  transition: transform 120ms ease;
+}
+
+.docs .row.group .topic[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+/* What is in it, under its name. */
+.docs .row.inside {
+  padding-left: 32px;
+}
+
+/*
+ * While documents are ticked the title gives way to what stands at its end: it keeps to one line and is cut short where
+ * there is no room (a folder's long name in a narrow window), so that nothing under it moves.
+ */
+.library header[data-selecting] {
+  gap: 12px;
+}
+
+.library header[data-selecting] h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* What is cut is cut a little further out than the title stands, so that the way back keeps its tint, which begins left of the title, and its ring. The title does not move. */
+  margin: -4px -4px -4px -12px;
+  padding: 4px 4px 4px 12px;
+}
+
+.library header[data-selecting] .tools {
+  flex: none;
+}
+
+/* Where the ticked ones are to go, asked where the two buttons were. Where room is short the field narrows first, and only then is the title cut. */
+.library header[data-selecting] form.tools.moving {
+  flex: 0 1000 auto;
+}
+
+/* The list is as wide here as in a row: closed, it says whole what it is for ("Choose a folder") in each of the app's languages. */
+.library form.tools.moving .line {
+  flex: 0 1 200px;
+  width: auto;
+  min-width: 120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs .row.group .topic svg {
+    transition: none;
+  }
 }
 
 /* The lists fill what the sheet has left, and move within it: the page itself never does. They reach to its edges, so that a row is not cut short and the scrollbar is out of the way of the counts. */
@@ -423,7 +623,10 @@
   color: var(--ink-2);
 }
 
-/* A topic: its name, then its books as they would stand on a shelf, so that how much there is of it is seen. */
+/*
+ * A folder: a small shelf where a document has its book, its name where a document has its title, then its books as they
+ * would stand on a shelf, so that how much there is of it is seen.
+ */
 .topic {
   display: flex;
   flex: 1;
@@ -438,12 +641,73 @@
   text-align: left;
 }
 
+/* The name has 216px, after the shelf (22px) and what lies between them (16px, as between a book and a title). */
 .topic .name {
-  flex: 0 1 216px;
-  min-width: 96px;
+  display: flex;
+  flex: 0 1 254px;
+  gap: 16px;
+  align-items: flex-start;
+  width: 254px;
+  min-width: 134px;
   font-weight: 500;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/*
+ * The shelf: three books in the folder's colour on a board, two upright and one leaning, made as the books are. It says
+ * what kind of row this is and which colour the folder has; how many books the folder holds is seen further along the row.
+ */
+.topic .shelf {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 24px;
+  /* It is higher than a line of the name: it takes a line's room and stands in the middle of the first. */
+  margin-block: calc((1lh - 24px) / 2);
+}
+
+.topic .shelf::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  opacity: 0.75;
+  content: "";
+}
+
+.topic .shelf i {
+  position: absolute;
+  bottom: 2.5px;
+  width: 5px;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, white var(--lighter, 0%), var(--cover));
+  box-shadow: 0 0 0 0.5px rgb(27 28 32 / 22%);
+}
+
+.topic .shelf i:nth-child(1) {
+  left: 1.5px;
+  height: 19px;
+}
+
+.topic .shelf i:nth-child(2) {
+  left: 7.5px;
+  height: 15px;
+}
+
+.topic .shelf i:nth-child(3) {
+  left: 13.5px;
+  height: 16.5px;
+  transform-origin: bottom left;
+  rotate: 12deg;
+}
+
+/* The row of every document is no folder, and its shelf has no colour. */
+.topic .shelf .plain {
+  --cover: color-mix(in srgb, white 35%, var(--ink-2));
 }
 
 .topic .run {
@@ -477,45 +741,45 @@
   content: "";
 }
 
-.topic .number {
-  flex: none;
-  min-width: 28px;
-  color: var(--ink-2);
-  text-align: right;
-}
-
-.docs .row:has(.doings):hover .number,
-.docs .row:has(.doings :focus-visible) .number,
-.docs .row:has(.doings [aria-expanded="true"]) .number {
-  opacity: 0;
-}
-
-/* The books draw back from where the buttons come. */
-.topics .row:has(.doings) .run {
-  margin-right: 120px;
-}
-
-/* Under topics a document can also be moved. */
-.library[data-topics] .docs .row:has(.doings) .what,
-.library[data-topics] .docs .row:has(.doings) .broken {
-  margin-right: 210px;
-}
-
 .docs .naming {
   min-width: 0;
 }
 
+/*
+ * The sentence that asks keeps to one line and has whatever room is left. Where that is wanting only the name in it is cut
+ * short, never to less than its first letters; then the fields narrow. The sentence's own words are always read whole.
+ */
 .docs .naming .asked {
+  position: relative;
   flex: 1 1 110px;
+  white-space: pre;
+}
+
+/* Out of sight: the sentence with the name at its shortest, which keeps the room for that much. */
+.docs .naming .asked::before {
+  visibility: hidden;
+  content: attr(data-least);
+}
+
+.docs .naming .asked .said {
+  display: flex;
+  position: absolute;
+  inset: 0;
+}
+
+.docs .naming .asked .its {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.docs .naming .btn {
+  flex: none;
   white-space: nowrap;
 }
 
 /* The system's own list opens from it; closed, it is a field like the others. */
-.docs .naming select.line {
-  flex: 0 1 200px;
+.library select.line {
   padding-right: 32px;
   appearance: none;
   background: rgb(255 255 255 / 72%) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2355585f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5L7 9.5 11.5 5'/%3E%3C/svg%3E") no-repeat right 11px center;
@@ -525,12 +789,9 @@
   text-overflow: ellipsis;
 }
 
-.docs .naming select.line:has(~ input.line) {
-  flex-basis: 150px;
-}
-
-.docs .naming select.line ~ input.line {
-  flex: 0 1 180px;
+.docs .naming select.line {
+  flex: 0 1 200px;
+  min-width: 96px;
 }
 
 /* Asked once, over the list it is about. */
@@ -611,7 +872,7 @@
   scale: 1.12;
 }
 
-/* A topic has no one book in its row, so a small one stands with what can be done to it. */
+/* A folder has no one book in its row, so a small one stands with what can be done to it. */
 .of-topic {
   display: grid;
   flex: none;
@@ -638,12 +899,6 @@
 
 .docs .doings:has([aria-expanded="true"]) {
   opacity: 1;
-}
-
-/* A topic whose books each have their own. */
-.of-topic i.mixed,
-.ring .book.mixed {
-  background: linear-gradient(to right, var(--cover-1) 0 34%, var(--cover-5) 34% 67%, var(--cover-4) 67%);
 }
 
 /* While they are open a press at the top of the window puts them away too, where otherwise the window would take it. */

@@ -23,7 +23,7 @@ function Shown({ answers = "Claude", at = null }: { answers?: string | undefined
   const [topic, setTopic] = useState<string | null>(at);
   return <Library topic={topic} onTopic={setTopic} answers={answers} onOpen={onOpen} onOpenCollection={onOpenCollection} />;
 }
-const topicRows = () => [...document.querySelectorAll(".topics .topic")].map((r) => r.textContent);
+const topicRows = () => [...document.querySelectorAll(".topics .topic")].map((r) => r.getAttribute("aria-label"));
 const titles = (within: string) => [...document.querySelectorAll(`${within} .title`)].map((t) => t.textContent);
 
 beforeEach(() => {
@@ -43,14 +43,18 @@ describe("a library that is not sorted yet", () => {
     app.topics.allow.mockResolvedValue(sorted({ topics: [], left: 16 }));
     app.topics.sort.mockResolvedValue(sorted());
     render(<Shown />);
-    const offer = await screen.findByRole("group", { name: "Sort into topics" });
-    expect(offer.textContent).toContain("Claude reads the title and the first lines of each document");
+    const offer = await screen.findByRole("group", { name: "Let the AI sort" });
+    expect(offer.textContent).toContain("Let the AI sort your documents into folders?");
+    expect(offer.textContent).toContain("Claude reads the title and the first lines of each document that is in no folder yet, and of each one you add later.");
+    // Said only to a reader who has folders of their own.
+    expect(offer.textContent).not.toContain("The folders you made yourself");
     expect(app.topics.sort).not.toHaveBeenCalled();
     expect(titles(".docs")).toHaveLength(16);
-    await userEvent.click(within(offer).getByRole("button", { name: "Sort into topics" }));
+    await userEvent.click(within(offer).getByRole("button", { name: "Let the AI sort" }));
     expect(app.topics.allow).toHaveBeenCalledWith(true);
-    await waitFor(() => expect(topicRows()).toEqual(["Cities2", "Money13", "Not sorted yet1", "All documents16"]));
-    expect(screen.queryByRole("group", { name: "Sort into topics" })).toBeNull();
+    await waitFor(() => expect(topicRows()).toEqual(["Cities, 2 documents", "Money, 13 documents", "All documents, 16 documents"]));
+    expect(titles("[aria-label=Documents]")).toEqual(["Title 0"]);
+    expect(screen.queryByRole("group", { name: "Let the AI sort" })).toBeNull();
   });
 
   it("stays one list when the reader would rather not, with a way to change their mind", async () => {
@@ -59,10 +63,10 @@ describe("a library that is not sorted yet", () => {
     render(<Shown />);
     await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
     expect(app.topics.allow).toHaveBeenCalledWith(false);
-    expect(screen.queryByRole("group", { name: "Sort into topics" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Let the AI sort" })).toBeNull();
     expect(titles(".docs")).toHaveLength(16);
-    await userEvent.click(screen.getByRole("button", { name: "Sort into topics" }));
-    expect(screen.getByRole("group", { name: "Sort into topics" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Let the AI sort" }));
+    expect(screen.getByRole("group", { name: "Let the AI sort" })).toBeTruthy();
     expect(app.topics.sort).not.toHaveBeenCalled();
   });
 
@@ -70,13 +74,13 @@ describe("a library that is not sorted yet", () => {
     app.topics.get.mockResolvedValue(sorted({ on: null, topics: [], left: 16 }));
     render(<Library onOpen={() => {}} />);
     await screen.findByText("Title 0");
-    expect(screen.queryByRole("group", { name: "Sort into topics" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Let the AI sort" })).toBeNull();
     cleanup();
     app.library.list.mockResolvedValue(docs.slice(0, 14));
     app.topics.get.mockResolvedValue(sorted({ on: null, topics: [], left: 0 }));
     render(<Shown />);
     await screen.findByText("Title 0");
-    expect(screen.queryByRole("button", { name: "Sort into topics" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Let the AI sort" })).toBeNull();
   });
 
   it("is still one list to read from when its topics cannot be read", async () => {
@@ -93,12 +97,12 @@ describe("a library in topics", () => {
     let finish!: (v: TopicsView) => void;
     app.topics.sort.mockResolvedValueOnce(sorted({ topics: [cities, { ...money, docs: ids(3, 10) }], left: 7 })).mockImplementationOnce(() => new Promise((r) => (finish = r)));
     render(<Shown />);
-    await waitFor(() => expect(topicRows()).toEqual(["Cities2", "Money7", "Not sorted yet7", "All documents16"]));
+    await waitFor(() => expect(topicRows()).toEqual(["Cities, 2 documents", "Money, 7 documents", "All documents, 16 documents"]));
     expect(screen.getByRole("status").textContent).toBe("Sorting 7 documents…");
     // Beside the heading, not under a list that may be longer than the window.
-    expect(screen.getByRole("status").closest(".heading")?.textContent).toContain("Topics");
+    expect(screen.getByRole("status").closest(".heading")?.textContent).toContain("Folders");
     finish(sorted());
-    await waitFor(() => expect(topicRows()).toEqual(["Cities2", "Money13", "Not sorted yet1", "All documents16"]));
+    await waitFor(() => expect(topicRows()).toEqual(["Cities, 2 documents", "Money, 13 documents", "All documents, 16 documents"]));
     expect(screen.queryByText(/^Sorting/)).toBeNull();
     expect(app.topics.sort).toHaveBeenCalledTimes(2);
   });
@@ -112,7 +116,7 @@ describe("a library in topics", () => {
     app.topics.sort.mockResolvedValue(sorted());
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(app.topics.sort).toHaveBeenLastCalledWith(true);
-    await waitFor(() => expect(topicRows()).toContain("Money13"));
+    await waitFor(() => expect(topicRows()).toContain("Money, 13 documents"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -120,7 +124,7 @@ describe("a library in topics", () => {
     app.topics.get.mockResolvedValueOnce(sorted()).mockResolvedValue(sorted({ left: 1 }));
     app.library.add.mockResolvedValue({ ...docs[0]!, id: "new" });
     render(<Shown />);
-    await waitFor(() => expect(topicRows()).toHaveLength(4));
+    await waitFor(() => expect(topicRows()).toHaveLength(3));
     expect(app.topics.sort).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Add file" }));
     await waitFor(() => expect(app.topics.sort).toHaveBeenCalledOnce());
@@ -149,7 +153,7 @@ describe("a library in topics", () => {
     await waitFor(() => expect(titles(".docs")).toEqual(["Title 2"]));
     expect(screen.getByText("1 of 2")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Library" }));
-    expect(topicRows()).toHaveLength(4);
+    expect(topicRows()).toHaveLength(3);
     expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
   });
 
@@ -158,31 +162,33 @@ describe("a library in topics", () => {
     app.library.search.mockResolvedValue([]);
     render(<Shown />);
     await userEvent.type(await screen.findByRole("searchbox"), "cit");
-    await waitFor(() => expect(topicRows()).toEqual(["Cities2"]));
+    await waitFor(() => expect(topicRows()).toEqual(["Cities, 2 documents"]));
     expect(screen.queryByText(/Nothing in the library/)).toBeNull();
   });
 
-  it("lists everything, and what has no topic, when asked to", async () => {
+  it("lists everything when asked to, and what is in no folder under the folders", async () => {
     app.topics.get.mockResolvedValue(sorted());
     render(<Shown />);
     await userEvent.click(await screen.findByRole("button", { name: "All documents, 16 documents" }));
     expect(titles(".docs")).toHaveLength(16);
     await userEvent.click(screen.getByRole("button", { name: "Library" }));
-    await userEvent.click(screen.getByRole("button", { name: "Not sorted yet, 1 document" }));
-    expect(titles(".docs")).toEqual(["Title 0"]);
+    expect(titles("[aria-label=Documents]")).toEqual(["Title 0"]);
+    expect(screen.queryByText("Not sorted yet")).toBeNull();
   });
 
   it("goes back to the library when the topic that was open has gone", async () => {
     app.topics.get.mockResolvedValue(sorted());
     render(<Shown at="t99" />);
-    await waitFor(() => expect(topicRows()).toHaveLength(4));
+    await waitFor(() => expect(topicRows()).toHaveLength(3));
   });
 
   it("goes back to one list, and sorts no more", async () => {
     app.topics.get.mockResolvedValue(sorted());
     app.topics.allow.mockResolvedValue(sorted({ on: false, left: 1 }));
     render(<Shown />);
-    await userEvent.click(await screen.findByRole("button", { name: "Show as one list" }));
+    const stop = await screen.findByRole("button", { name: "Stop AI sorting" });
+    expect(stop.title).toBe("No more documents are sent to the AI. The folders it made are put away, and are back when it sorts again.");
+    await userEvent.click(stop);
     expect(app.topics.allow).toHaveBeenCalledWith(false);
     await waitFor(() => expect(topicRows()).toEqual([]));
     expect(titles("[aria-label=Documents]")).toHaveLength(16);
@@ -193,24 +199,23 @@ describe("a library in topics", () => {
 describe("what the reader changes", () => {
   beforeEach(() => app.topics.get.mockResolvedValue(sorted()));
 
-  it("moves a document to another topic, or a new one", async () => {
+  it("moves a document to another topic, or out of its own", async () => {
     render(<Shown at="t2" />);
     await userEvent.click(await screen.findByRole("button", { name: "Move Title 1" }));
-    const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Topic" });
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a topic", "Money", "New topic…"]);
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Folder" });
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a folder", "Library", "Money"]);
     // Nothing is chosen for the reader: a press too soon moves nothing.
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
     await userEvent.selectOptions(select, "Money");
     app.topics.move.mockResolvedValue(sorted({ topics: [{ ...cities, docs: ["d2"] }, { ...money, docs: ["d1", ...money.docs] }] }));
     await userEvent.click(screen.getByRole("button", { name: "Move" }));
-    expect(app.topics.move).toHaveBeenCalledWith("d1", { id: "t1" });
+    expect(app.topics.move).toHaveBeenCalledWith(["d1"], { id: "t1" });
     await waitFor(() => expect(titles(".docs")).toEqual(["Title 2"]));
 
     await userEvent.click(screen.getByRole("button", { name: "Move Title 2" }));
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Topic" }), "New topic…");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
-    await userEvent.type(screen.getByRole("textbox", { name: "Name of the new topic" }), "Streets{Enter}");
-    expect(app.topics.move).toHaveBeenLastCalledWith("d2", { name: "Streets" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "Library");
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(app.topics.move).toHaveBeenLastCalledWith(["d2"], null);
   });
 
   it("renames a topic", async () => {
@@ -221,19 +226,19 @@ describe("what the reader changes", () => {
     app.topics.rename.mockResolvedValue(sorted({ topics: [money, { ...cities, name: "Towns" }] }));
     await userEvent.type(name, "Towns{Enter}");
     expect(app.topics.rename).toHaveBeenCalledWith("t2", "Towns");
-    await waitFor(() => expect(topicRows()).toContain("Towns2"));
+    await waitFor(() => expect(topicRows()).toContain("Towns, 2 documents"));
   });
 
   it("merges a topic into another", async () => {
     render(<Shown />);
     await userEvent.click(await screen.findByRole("button", { name: "Merge Cities" }));
-    expect(screen.getByRole("group", { name: "Merge Cities" }).textContent).toContain("Put all of “Cities” under");
+    expect(screen.getByRole("group", { name: "Merge Cities" }).textContent).toContain("Put all of “Cities” in");
     app.topics.merge.mockResolvedValue(sorted({ topics: [{ ...money, docs: ids(1, 16) }] }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Merge" }).disabled).toBe(true);
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Topic" }), "Money");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "Money");
     await userEvent.click(screen.getByRole("button", { name: "Merge" }));
     expect(app.topics.merge).toHaveBeenCalledWith("t2", "t1");
-    await waitFor(() => expect(topicRows()).toEqual(["Money15", "Not sorted yet1", "All documents16"]));
+    await waitFor(() => expect(topicRows()).toEqual(["Money, 15 documents", "All documents, 16 documents"]));
   });
 
   it("has a wide topic split, and shows what became of it", async () => {
@@ -244,7 +249,7 @@ describe("what the reader changes", () => {
     expect(app.topics.split).toHaveBeenCalledWith("t1");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Splitting…" }).disabled).toBe(true);
     finish(sorted({ topics: [{ id: "t3", name: "Banks", docs: ids(3, 9), cover: 4 }, cities, { id: "t4", name: "Prices", docs: ids(9, 16), cover: 0 }] }));
-    await waitFor(() => expect(topicRows()).toEqual(["Banks6", "Cities2", "Prices7", "Not sorted yet1", "All documents16"]));
+    await waitFor(() => expect(topicRows()).toEqual(["Banks, 6 documents", "Cities, 2 documents", "Prices, 7 documents", "All documents, 16 documents"]));
   });
 
   it("does not offer to split a topic with little in it", async () => {
@@ -268,7 +273,7 @@ describe("what the reader changes", () => {
 
   it("says why a change could not be made, and changes nothing", async () => {
     render(<Shown />);
-    app.topics.rename.mockRejectedValue(new Error('There is already a topic called "Money". Merge the two instead.'));
+    app.topics.rename.mockRejectedValue(new Error('There is already a folder called "Money". Merge the two instead.'));
     await userEvent.click(await screen.findByRole("button", { name: "Rename Cities" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "{Enter}");
     expect((await screen.findByRole("alert")).textContent).toContain("Merge the two instead.");
@@ -283,7 +288,7 @@ describe("the colours of the books", () => {
   it("are those of their topics, wherever a book is shown", async () => {
     app.collection.list.mockResolvedValue([{ id: "c7", title: "Both", added: "", docs: 2, books: ["d1", "d3"], questions: 0 }]);
     render(<Shown />);
-    await screen.findByText("Topics");
+    await screen.findByText("Folders");
     expect(new Set(looks('.topics [aria-label^="Cities"] i'))).toEqual(new Set(["cover-1"]));
     expect(new Set(looks('.topics [aria-label^="Money"] i'))).toEqual(new Set(["cover-5"]));
     expect(looks(".books i")).toEqual(["cover-1", "cover-5"]);
@@ -294,21 +299,21 @@ describe("the colours of the books", () => {
   /** What opens round a book when it is pressed. */
   const round = (name: string) => screen.queryByRole("group", { name: `Colour of ${name}` });
 
-  it("can be changed for a whole topic, or mixed: each choice is one press", async () => {
+  it("can be changed for a whole topic by one press; a folder always has one colour, and nothing but the colours is offered for it", async () => {
     render(<Shown />);
     const book = await screen.findByRole("button", { name: "Colour of Cities" });
     await userEvent.click(book);
     expect(within(round("Cities")!).getByRole("button", { name: "Blue" }).getAttribute("aria-pressed")).toBe("true");
-    app.topics.setCover.mockResolvedValueOnce(sorted({ topics: [{ ...cities, cover: 6 }, money] })).mockResolvedValueOnce(sorted({ topics: [{ ...cities, cover: "mixed" }, money] }));
+    // The twelve colours, and no other choice under them.
+    expect(within(round("Cities")!).getAllByRole("button")).toHaveLength(12);
+    app.topics.setCover.mockResolvedValueOnce(sorted({ topics: [{ ...cities, cover: 6 }, money] }));
     await userEvent.click(within(round("Cities")!).getByRole("button", { name: "Plum" }));
-    expect(app.topics.setCover).toHaveBeenLastCalledWith("t2", 6);
+    expect(app.topics.setCover).toHaveBeenCalledExactlyOnceWith("t2", 6);
     expect(round("Cities")).toBeNull();
     await userEvent.click(book);
     expect(within(round("Cities")!).getByRole("button", { name: "Plum" }).getAttribute("aria-pressed")).toBe("true");
-    await userEvent.click(within(round("Cities")!).getByRole("button", { name: "Mixed" }));
-    expect(app.topics.setCover).toHaveBeenLastCalledWith("t2", "mixed");
     // Its row was there all along.
-    expect(topicRows()).toHaveLength(4);
+    expect(topicRows()).toHaveLength(3);
   });
 
   it("can be chosen for one book by pressing it, which does not open the document, and left to its topic again", async () => {
@@ -318,14 +323,14 @@ describe("the colours of the books", () => {
     await userEvent.click(book);
     expect(book.getAttribute("aria-expanded")).toBe("true");
     // It has none of its own yet, so there is nothing to take back.
-    expect(within(round("Title 1")!).queryByRole("button", { name: "Same as its topic" })).toBeNull();
+    expect(within(round("Title 1")!).queryByRole("button", { name: "Same as its folder" })).toBeNull();
     await userEvent.click(within(round("Title 1")!).getByRole("button", { name: "Rose" }));
     expect(app.doc.setCover).toHaveBeenLastCalledWith("d1", 10);
     expect(looks(".docs .book")).toEqual(["cover-10", "cover-1"]);
     expect(round("Title 1")).toBeNull();
     expect(document.activeElement).toBe(book);
     await userEvent.click(book);
-    await userEvent.click(within(round("Title 1")!).getByRole("button", { name: "Same as its topic" }));
+    await userEvent.click(within(round("Title 1")!).getByRole("button", { name: "Same as its folder" }));
     expect(app.doc.setCover).toHaveBeenLastCalledWith("d1", null);
     expect(looks(".docs .book")).toEqual(["cover-1", "cover-1"]);
     expect(onOpen).not.toHaveBeenCalled();
@@ -358,7 +363,7 @@ describe("the colours of the books", () => {
   it("can be gone round with the arrow keys", async () => {
     render(<Shown />);
     await userEvent.click(await screen.findByRole("button", { name: "Colour of Cities" }));
-    const all = within(round("Cities")!).getAllByRole("button").filter((b) => b.textContent !== "Mixed");
+    const all = within(round("Cities")!).getAllByRole("button");
     expect(all).toHaveLength(12);
     expect(document.activeElement).toBe(within(round("Cities")!).getByRole("button", { name: "Blue" }));
     const at = all.indexOf(document.activeElement as HTMLElement);

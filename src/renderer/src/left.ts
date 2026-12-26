@@ -66,3 +66,11 @@ const OPENED = "reading-app.opened.";
 export const openedNow = (id: string, now = new Date()): void => localStorage.setItem(OPENED + id, now.toISOString());
 /** When a document was last opened, as text that sorts by time; null when that is not known. */
 export const lastOpened = (id: string): string | null => localStorage.getItem(OPENED + id);
+
+const TRANSLATION = "reading-app.translation.";
+/** Whether the reader had the translation beside the pages of a document. */
+export const translationLeft = (id: string): boolean => localStorage.getItem(TRANSLATION + id) === "on";
+export function leaveTranslation(id: string, on: boolean): void {
+  if (on) localStorage.setItem(TRANSLATION + id, "on");
+  else localStorage.removeItem(TRANSLATION + id);
+}

@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 
 export const MODELS_DIR = "build/models";
-const { WHISPER_SMALL, downloadModel, modelDir } = (await runnerImport("./src/core/speech/model.ts", { configFile: false, logLevel: "error" })).module;
-const MODELS = [WHISPER_SMALL];
+const { WHISPER_TURBO, downloadModel, modelDir } = (await runnerImport("./src/core/speech/model.ts", { configFile: false, logLevel: "error" })).module;
+const MODELS = [WHISPER_TURBO];
 /** Every file there is to be, by its path in build/models, with its size. */
 export const MODEL_FILES = new Map(MODELS.flatMap((m) => m.files.map((f) => [`${m.id}/${f.path}`, f.bytes])));
 

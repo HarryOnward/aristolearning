@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHATGPT_PLACES, createChatGpt } from "../../src/core/providers/chatgpt";
 import { createGemini, pickModel } from "../../src/core/providers/gemini";
+import { buildPrompt } from "../../src/core/prompt";
 import type { AskRequest, Provider } from "../../src/core/providers/types";
 import type { AskEvent } from "../../src/shared/types";
 import { FakeChild, line } from "./helpers/fake-child";
@@ -58,6 +59,14 @@ describe("ChatGPT, through Codex", () => {
     };
     expect(await effort(req)).toBe('model_reasoning_effort="medium"');
     expect(await effort(small)).toBe('model_reasoning_effort="low"');
+  });
+
+  it("thinks little about a page it is to translate, and is sent that page alone", async () => {
+    const page: AskRequest = { ...req, question: "", language: "French", translating: { title: "T", page: 1, text: "Alpha.", before: "", after: "" } };
+    const t = setup(createChatGpt);
+    await t.ask([said("x"), TURN_DONE], page);
+    expect(t.args().find((a) => a.startsWith("model_reasoning_effort="))).toBe('model_reasoning_effort="low"');
+    expect(t.child.sent).toBe(buildPrompt(page));
   });
 
   it("says how to sign in, naming the whole place of a program the terminal does not know", async () => {

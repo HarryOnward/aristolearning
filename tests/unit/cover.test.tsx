@@ -32,9 +32,6 @@ describe("the colour of a book", () => {
     expect(new Set(covers).size).toBe(3);
     expect(coverOf("doc 1", undefined, topic(7))).toBe(covers[1]);
   });
-  it("is mixed where the topic is, as in a library with no topics", () => {
-    expect(coverOf("a", undefined, topic("mixed"))).toBe(coverOf("a"));
-  });
   it("is the one the reader chose, whatever the topic", () => {
     expect(coverOf("a", 9, topic(7))).toBe("cover-9");
     expect(coverOf("a", 9)).toBe("cover-9");

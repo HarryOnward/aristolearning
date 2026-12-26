@@ -4,10 +4,11 @@
   position: absolute;
   z-index: 6;
   top: 60px;
-  left: 50%;
+  /* In the middle of the pages, which share the window with the translation when that is shown. */
+  left: calc((100% - var(--t, 0px)) / 2);
   align-items: center;
   gap: 4px;
-  width: min(460px, calc(100% - 32px));
+  width: min(460px, calc(100% - 32px - var(--t, 0px)));
   padding: 6px 6px 6px 14px;
   border-radius: var(--slip-round);
   background: var(--paper);

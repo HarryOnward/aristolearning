@@ -118,6 +118,10 @@ test("in a narrow window, an answer opened from the notebook is whole, clear of 
   await size(900, 700);
   await readTo("Paragraph number 20 begins.");
   await win.waitForTimeout(400);
+  // It is asked about high up, where its answer has room under it: asked lower down, the pages bring the passage to the top as the question is sent, and what follows here would be done while they move.
+  const high = async () => (await line("Paragraph number 20 begins.").boundingBox())!.y;
+  if (Math.abs((await high()) - 180) >= 1) await wheel((await high()) - 180);
+  await expect.poll(async () => Math.round(await high())).toBe(180);
   await select("Paragraph number 20 begins.");
   await win.getByRole("button", { name: "Ask", exact: true }).click();
   await win.keyboard.type("Why?");
@@ -158,8 +162,8 @@ test("a note half written when the app is closed is there when it is opened agai
   await win.getByRole("button", { name: "Add file" }).click();
   await win.locator("button.doc").first().click();
   await win.getByRole("button", { name: "Notebook" }).click();
-  await win.getByRole("button", { name: "Edit" }).click();
-  await win.getByRole("textbox", { name: "Document note" }).fill("A long thought, and then");
+  await win.getByRole("button", { name: "Add note" }).click();
+  await win.getByRole("textbox", { name: "Your note" }).fill("A long thought, and then");
   await app.close();
   app = await launch(user, env);
   try {

@@ -37,6 +37,27 @@ test("speaking puts the words in the question box, after what was typed, without
   await expect(win.getByRole("button", { name: "Voice input" })).toBeVisible();
 });
 
+test("what is being said is read in the question box while the reader is still speaking, and cannot be sent or changed until they are done", async () => {
+  const box = win.getByRole("textbox");
+  await box.fill("First,");
+  await win.getByRole("button", { name: "Voice input" }).click();
+  await expect(win.getByRole("button", { name: "Finish recording" })).toBeVisible();
+  // The stand-in recogniser says how much sound it was given: that grows while the recording goes on.
+  await expect(box).toHaveValue(/^First, Heard \d+\.\d seconds of sound, loudest \d\.\d\d\.$/, { timeout: 15_000 });
+  const sofar = Number((await box.inputValue()).match(/Heard (\d+\.\d)/)![1]);
+  await expect(win.getByRole("button", { name: "Finish recording" })).toBeVisible();
+  await expect(box).toHaveAttribute("readonly", "");
+  await expect(win.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect.poll(async () => Number((await box.inputValue()).match(/Heard (\d+\.\d)/)![1]), { timeout: 15_000 }).toBeGreaterThan(sofar);
+
+  await win.getByRole("button", { name: "Finish recording" }).click();
+  await expect(win.getByRole("button", { name: "Voice input" })).toBeVisible();
+  await expect(box).toHaveValue(/^First, Heard \d+\.\d seconds of sound, loudest \d\.\d\d\.$/);
+  await expect(box).not.toHaveAttribute("readonly", "");
+  await expect(win.getByRole("button", { name: "Send" })).toBeEnabled();
+  await expect(win.locator(".questions > li")).toHaveCount(0);
+});
+
 test("a cancelled recording leaves the box as it was", async () => {
   await win.getByRole("button", { name: "Voice input" }).click();
   await win.getByRole("button", { name: "Cancel" }).click();

@@ -85,16 +85,22 @@
 }
 
 /*
- * While the reader edits, whatever can be written is written where it stands, in the type it is read in, on the ground
- * that says so. A field takes no more room than its words.
+ * While the reader edits, whatever can be written is written where it stands, in the type it is read in: the words
+ * stay words. The ground comes under the one pointed at, and paper with a ring under the one written in. A field
+ * takes no more room than its words.
  */
 .notebook .note-field textarea {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--ground);
+  background: none;
   line-height: 1.5;
+  transition: background-color 120ms ease;
+}
+
+.notebook .note-field textarea:hover {
+  background: var(--ground);
 }
 
 /* One field under another is another field. */
@@ -119,7 +125,7 @@
 }
 
 /* The microphone, for as long as the reader writes here or is speaking. It lies over what is beneath: nothing makes way for it. */
-.notebook .speak {
+.notebook .writing > .speak {
   position: absolute;
   z-index: 3;
   top: calc(100% + 4px);
@@ -135,8 +141,8 @@
   box-shadow: var(--float);
 }
 
-.notebook .writing:focus-within .speak,
-.notebook .speak:has(.recording, .voice-model, :disabled) {
+.notebook .writing:focus-within > .speak,
+.notebook .writing > .speak:has(.recording, .voice-model, :disabled) {
   display: flex;
 }
 
@@ -280,7 +286,7 @@
   background: var(--passage);
 }
 
-.notebook .own textarea {
+.notebook .own textarea:hover {
   background: rgb(255 255 255 / 55%);
 }
 
@@ -312,18 +318,135 @@
 .notebook .passage[data-color="blue"] .quote { background: var(--hl-blue); }
 .notebook .passage[data-color="purple"] .quote { background: var(--hl-purple); }
 
-.notebook .another {
-  margin: 32px 0 0 -10px;
-  padding: 6px 10px;
+/* A note is begun by asking for it: no empty field waits under a question or a highlight. */
+.notebook .add {
+  margin: 0 0 0 -6px;
+  padding: 0 6px;
   border: 0;
-  border-radius: var(--round);
+  border-radius: 6px;
   background: none;
   color: var(--ink-2);
+  font-size: var(--small);
+  line-height: 1.6;
 }
 
-.notebook .another:hover {
-  background: var(--ground);
+.notebook .add:hover {
+  background: var(--tint);
   color: var(--ink);
+}
+
+/* What the reader wrote in the notebook: read like the rest, a list in it as a list. */
+.notebook .jotted ul {
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.notebook .jotted ul li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.notebook .jotted ul li::before {
+  position: absolute;
+  top: 0.72em;
+  left: 3px;
+  width: 5px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  content: "";
+}
+
+.notebook .whole .jotted + .jotted {
+  margin-top: 12px;
+}
+
+/* What became of it, said quietly beneath. */
+.notebook .after {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  align-items: baseline;
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+.notebook .after .quietly {
+  margin: 0;
+}
+
+/* Where a new note is written: room for several lines from the start, and what it needs beneath. */
+.notebook .jot {
+  margin: 2px 0 0;
+  scroll-margin: 16px;
+}
+
+.notebook .jot .note-field textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 132px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--round);
+  background: var(--ground);
+}
+
+.notebook .jot .note-field textarea:focus-visible {
+  background: var(--ground);
+}
+
+.notebook .jot .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.notebook .jot .tools .gap {
+  flex: 1;
+}
+
+.notebook .jot .btn.speak {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding-left: 10px;
+}
+
+.notebook .tidy {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+.notebook .tidy input {
+  appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 4px;
+  background: none center / 16px no-repeat;
+}
+
+.notebook .tidy input:checked {
+  border-color: var(--ink);
+  background-color: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.4l2.6 2.6L12 5.4'/%3E%3C/svg%3E");
+}
+
+.notebook .tidy input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .notebook .foot {

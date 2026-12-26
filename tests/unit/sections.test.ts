@@ -29,6 +29,30 @@ describe("the headings of a document", () => {
     expect(titles(lines(run, head(1, 0.1, "Why the liquid boils at"), head(1, 0.125, "twenty below zero", { font: "another name for it" }), head(1, 0.6, "A", { size: 18 }), text(1), head(2, 0.1, "Around the loop"), text(2), head(3, 0.5, "Two temperatures"), text(3)))).toEqual(["Why the liquid boils at twenty below zero", "Around the loop", "Two temperatures"]);
   });
 
+  it("are as short as two characters in Chinese, and what is asked under such a one is filed there", () => {
+    const found = headings(lines(head(1, 0.1, "冰箱是怎样制冷的", { size: 22 }), head(1, 0.2, "开头"), text(1), head(2, 0.1, "一个闭合的回路"), text(2), head(3, 0.1, "在低温里沸腾"), text(3), head(4, 0.1, "压缩机的用处"), text(4), head(5, 0.1, "代价"), text(5), head(6, 0.1, "好用的流体不好找"), text(6), head(7, 0.1, "回到厨房"), text(7)));
+    expect(found.map((s) => s.title)).toEqual(["开头", "一个闭合的回路", "在低温里沸腾", "压缩机的用处", "代价", "好用的流体不好找", "回到厨房"]);
+    expect(found[sectionAt(found, { page: 5, y: 0.5 })]?.title).toBe("代价");
+  });
+
+  it("are known by name in a Chinese paper that sets them no larger than its text, where the names are two characters", () => {
+    const bold = (page: number, y: number, t: string) => head(page, y, t, { size: 10, font: "bold" });
+    expect(titles(lines(bold(1, 0.1, "摘要"), text(1), bold(2, 0.1, "引言"), text(2), bold(3, 0.1, "方法"), text(3), bold(4, 0.1, "结果"), bold(4, 0.2, "低温下细胞分裂得更慢"), text(4), bold(5, 0.1, "讨论"), text(5), bold(6, 0.1, "结论"), text(6)))).toEqual(["摘要", "引言", "方法", "结果", "低温下细胞分裂得更慢", "讨论", "结论"]);
+  });
+
+  it("are as short as two characters in Japanese, whether both are kanji or one is kana", () => {
+    expect(titles(lines(head(1, 0.1, "序論"), text(1), head(2, 0.1, "方法"), text(2), head(3, 0.1, "結果"), text(3), head(4, 0.1, "考察"), text(4), head(5, 0.1, "結び"), text(5)))).toEqual(["序論", "方法", "結果", "考察", "結び"]);
+  });
+
+  it("are as short as two syllables in Korean", () => {
+    expect(titles(lines(head(1, 0.1, "서론"), text(1), head(2, 0.1, "방법"), text(2), head(3, 0.1, "결과"), text(3), head(4, 0.1, "결론"), text(4)))).toEqual(["서론", "방법", "결과", "결론"]);
+  });
+
+  it("are not the short labels of a page, though set as its headings are: a cell, a numeral, a figure's number, one character", () => {
+    const label = (page: number, t: string) => head(page, 0.9, t);
+    expect(titles(lines(head(1, 0.1, "一个闭合的回路"), text(1), label(1, "A1"), head(2, 0.1, "在低温里沸腾"), text(2), label(2, "II"), head(3, 0.1, "压缩机的用处"), text(3), label(3, "图 2"), head(4, 0.1, "代价"), text(4), label(4, "ア"), head(5, 0.1, "回到厨房"), text(5), label(5, "가")))).toEqual(["一个闭合的回路", "在低温里沸腾", "压缩机的用处", "代价", "回到厨房"]);
+  });
+
   it("are none in a text set in one size", () => {
     expect(headings(lines(text(1), text(2)))).toEqual([]);
     expect(headings([])).toEqual([]);

@@ -1,0 +1,240 @@
+/* What is on the translation's sheet. Where the sheet stands in the window is in reader.css. */
+.translation {
+  display: flex;
+  flex-direction: column;
+  /* Its words are a size larger once it is 500 wide, whatever has given it that width. */
+  container: translation / inline-size;
+}
+
+/* The line that gives the column its width stands on the sheet's own edge, clear of the pages' scrollbar just beyond it. */
+.translation > .divider-rail {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+.translation > .divider-rail .divider {
+  margin-left: -4px;
+}
+
+/* Which page, at one end; at the other into which language, and in the corner the button that puts the sheet away, where the notebook has its own. */
+.translation > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 12px 12px 4px 24px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  line-height: 20px;
+}
+
+.translation .page {
+  margin-right: auto;
+  padding-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.translation .into {
+  position: relative;
+  flex: none;
+}
+
+.translation .into > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: inherit;
+}
+
+/* That there are others behind it. */
+.translation .into > button svg {
+  width: 11px;
+  height: 11px;
+  margin-top: 1px;
+  transform: rotate(90deg);
+}
+
+.translation .languages {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  flex-direction: column;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--slip-round);
+  background: var(--paper);
+  box-shadow: var(--float);
+}
+
+.translation .languages button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.translation .languages button:hover,
+.translation .languages button:focus-visible {
+  background: var(--tint);
+}
+
+.translation .languages button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The page, which scrolls by itself and only when the reader scrolls it. The bar at a selection is placed in it, and goes with the words. */
+.translation .words {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  padding: 8px 24px 24px;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(to top, transparent, #000 18px);
+}
+
+.translation :is(.blocks, .arriving) {
+  font-size: var(--body);
+  line-height: 1.6;
+}
+
+.translation :is(.blocks, .arriving):is(:lang(zh), :lang(ja), :lang(ko)) {
+  line-height: 1.75;
+}
+
+@container translation (min-width: 500px) {
+  .translation :is(.blocks, .arriving) {
+    font-size: var(--lead);
+  }
+}
+
+/* The lines of one block are the page's own: a table's rows, a formula's. */
+.translation .blocks > * {
+  margin: 0 0 0.8em;
+  white-space: pre-line;
+}
+
+.translation .blocks > :last-child {
+  margin-bottom: 0;
+}
+
+.translation .blocks :is(h2, h3) {
+  margin-bottom: 0.4em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.translation .blocks h2 {
+  font-size: calc(1em + 2px);
+}
+
+.translation .blocks h3 {
+  font-size: 1em;
+}
+
+.translation .blocks > :not(:first-child):is(h2, h3) {
+  margin-top: 1.4em;
+}
+
+.translation .blocks :is(.caption, .note) {
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+/* What has not come yet: lines as tall and as far apart as the words will be. */
+.translation .arriving > div {
+  display: grid;
+  gap: calc(1lh - 0.62em);
+  padding: calc((1lh - 0.62em) / 2) 0;
+  margin-bottom: 0.8em;
+}
+
+.translation .blocks:not(:empty) + .arriving {
+  margin-top: 0.8em;
+}
+
+.translation .arriving i {
+  height: 0.62em;
+  border-radius: 3px;
+  background: var(--tint);
+}
+
+/* A stretch of the page that has no block: the interface says so, and that is not the translation's to select. */
+.translation .blocks > .untranslated {
+  color: var(--ink-2);
+  font-size: var(--small);
+  user-select: none;
+}
+
+/* The block the reader points at, and on the pages the passage it is of (see pdf.css): the same grey on both, there at
+   once and gone at once. It reaches a little past the words, behind them, and moves nothing. */
+.translation .blocks > * {
+  position: relative;
+}
+
+.translation .blocks > [data-twin]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4px;
+  border-radius: 2px;
+  background: var(--tint);
+  pointer-events: none;
+}
+
+/* Words selected here are shown in ink, darker than that grey: yellow is the reader's own marks, and none are made on a translation. */
+.translation ::selection {
+  background: rgb(27 28 32 / 18%);
+}
+
+.translation .blocks:focus-visible {
+  border-radius: 4px;
+}
+
+/* What is said in place of a page, and what went wrong with one. */
+.translation .says {
+  margin: 0 0 0.8em;
+  color: var(--ink-2);
+}
+
+.translation .wrong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.translation .words .alert {
+  margin: 0;
+  line-height: 20px;
+}
+
+.translation .words > .alert,
+.translation .words > .choose-here {
+  margin-bottom: 12px;
+}
+
+.translation .words > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 24px;
+}
+
+.translation .words > footer .quiet {
+  color: var(--ink-2);
+}

@@ -22,6 +22,9 @@ const LARGER = 1.12;
 /** A heading has no more letters than this, and what has fewer is a label. */
 const LONGEST = 140;
 const SHORTEST = 3;
+/** Two are a heading where each character is a syllable or a word, as in Chinese, Japanese and Korean: 摘要, 結び, 서론. */
+const SHORTEST_WHOLE = 2;
+const WHOLE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 /** Fewer headings than this do not divide a text; the next kind down is then taken with them. */
 const FEW = 3;
 /** More than this are not its main sections. */
@@ -37,6 +40,7 @@ const NAMED = /^(?:(?:\d{1,2}|[IVX]{1,4})\.?\s+)?(?:abstract|summary|introductio
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length;
+const worded = (s: string) => letters(s) >= SHORTEST || (s.match(WHOLE) ?? []).length >= SHORTEST_WHOLE;
 const kind = (l: Line) => `${Math.round(l.size * 2)}/${l.font}`;
 
 /** What most of the letters are set in. */
@@ -65,7 +69,7 @@ export function headings(lines: readonly Line[]): Section[] {
   }
   const pages = new Map<string, Set<number>>();
   for (const l of set) pages.set(l.text, (pages.get(l.text) ?? new Set()).add(l.page));
-  const may = set.filter((l) => kind(l) !== text && letters(l.text) >= SHORTEST && l.text.length <= LONGEST && !/[,;]$/.test(l.text) && pages.get(l.text)!.size < RUNNING);
+  const may = set.filter((l) => kind(l) !== text && worded(l.text) && l.text.length <= LONGEST && !/[,;]$/.test(l.text) && pages.get(l.text)!.size < RUNNING);
   const section = ({ text: title, page, y, x }: Line): Section => ({ title, page, y, ...(x === undefined ? {} : { x }) });
 
   // The names that papers give their sections say how the rest of its headings are set.

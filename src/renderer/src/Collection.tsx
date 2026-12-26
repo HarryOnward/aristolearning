@@ -2,6 +2,7 @@ import { said, t } from "../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useFit } from "./fit";
 import { usePutAway } from "./put-away";
+import { topicsShown } from "../../shared/topics";
 import type { CollectionView, DocSummary, PointId, Topic } from "../../shared/types";
 import { Conversation, type From } from "./Conversation";
 import { Exporter } from "./Exporter";
@@ -52,13 +53,13 @@ export function Collection({ id, mapAt, listAt, onBack, onOpenDoc }: { id: strin
   /** The library's documents that could be added, and the ones ticked, while documents are being added. */
   const [adding, setAdding] = useState<{ choices: DocSummary[]; chosen: string[] } | null>(null);
 
-  /** The library's topics, which give its books their colours. */
+  /** The library's folders that are in sight, which give its books their colours. */
   const [topics, setTopics] = useState<Topic[]>([]);
   useEffect(() => {
     let live = true;
     // Without them each book has a colour of its own, and nothing else is missed.
     window.app.topics.get().then(
-      (now) => live && setTopics(now.on ? now.topics : []),
+      (now) => live && setTopics(topicsShown(now)),
       () => {},
     );
     return () => {

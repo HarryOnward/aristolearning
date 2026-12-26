@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GUTTER, arrange, clear, findQuote, settle } from "../../src/renderer/src/beside";
+import { arrange, clear, findQuote, GUTTER, REACH, settle } from "../../src/renderer/src/beside";
 
 describe("the page and the margin beside it", () => {
   const WIDE = [1108, 1280, 1440, 1920, 2560];
@@ -99,6 +99,17 @@ describe("the page and the margin beside it", () => {
     expect([arrange(1440, null, 1, 1.1).page, arrange(2560, null, 1, 1.1).page]).toEqual([950, 1012]);
   });
 
+  it("in a narrow window what is opened lies over the page as wide as the reader made it, and never beyond the window", () => {
+    const usual = arrange(1000);
+    expect(usual).toMatchObject({ narrow: true, slip: 560 });
+    for (const [chosen, slip] of [[700, 700], [100, 340], [5000, 720]] as const) expect(arrange(1000, chosen), String(chosen)).toEqual({ ...usual, slip });
+    // In a smaller window still, the window is the limit before the reader's widest is: it then reaches from beyond the page's far edge to the room kept clear at the near one.
+    const small = arrange(700, 5000);
+    expect(small.slip).toBeGreaterThan(560);
+    expect(small.slip).toBeLessThan(720);
+    expect(small.left + small.page + REACH - small.slip).toBe(GUTTER);
+  });
+
   it("in a narrow window keeps the page readable and leaves only room for a flag's number", () => {
     const a = arrange(900, 500);
     expect(a.narrow).toBe(true);
@@ -129,6 +140,15 @@ describe("an open question lying over the page, in a narrow window", () => {
   });
   it("stands above it otherwise, from the top of what is seen down to the passage", () => {
     expect(clear({ from: 1000, to: 1600 }, { top: 1400, bottom: 1440 })).toEqual({ top: 1016, room: 376 });
+  });
+  it("stands below it all the same when the whole of it can be read there, however much more room there is above", () => {
+    // 236 below the passage, 276 above it.
+    const seen = { from: 1000, to: 1600 };
+    const passage = { top: 1300, bottom: 1340 };
+    expect(clear(seen, passage, [], 200, 150)).toEqual({ top: 1348, room: 236 });
+    // Taller than that, or needing more than there is to be read in: where there is more room.
+    expect(clear(seen, passage, [], 200, 240)).toEqual({ top: 1016, room: 276 });
+    expect(clear(seen, passage, [], 250, 150)).toEqual({ top: 1016, room: 276 });
   });
   it("still leaves its passage clear once the flags before it have been given their room", () => {
     const passage = { top: 390, bottom: 430 };

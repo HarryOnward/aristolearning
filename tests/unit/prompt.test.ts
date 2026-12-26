@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { COLLECTION_SYSTEM_PROMPT, SYSTEM_PROMPT, buildPrompt, systemPrompt } from "../../src/core/prompt";
+import { COLLECTION_SYSTEM_PROMPT, SETTING, SYSTEM_PROMPT, TRANSLATING_SYSTEM_PROMPT, buildPrompt, systemPrompt } from "../../src/core/prompt";
 import type { AskRequest } from "../../src/core/providers/types";
+import { parseTranslation } from "../../src/shared/translation";
 
 const base: AskRequest = { cwd: "/lib/doc", textFile: "/lib/doc/text.txt", anchor: null, pageText: null, thread: [], question: "Why is this scaled?" };
 
@@ -63,10 +64,34 @@ describe("buildPrompt", () => {
   });
 });
 
+describe("an answer handed on to be placed or compared", () => {
+  it("is given in its words alone, so that nothing made of it carries the marks of what it stresses", () => {
+    const answer = "It is the **guide RNA** that leads it, *never* the cell.";
+    const placed = buildPrompt({ ...base, question: "", placing: { title: "T", wanted: ["1"], questions: [{ id: "1", question: "What leads it?", answer }] } });
+    expect(placed).toContain("Answer: It is the guide RNA that leads it, never the cell.");
+    const compared = buildPrompt({ ...base, question: "", comparing: { question: "What leads it?", answer, rests: [], since: [{ question: "Sure?", answer: "Yes, the **guide**." }], said: "The guide does." } });
+    expect(compared).toContain("It is the guide RNA that leads it, never the cell.");
+    expect(compared).toContain("Yes, the guide.");
+    expect(placed + compared).not.toContain("*");
+  });
+});
+
 describe("SYSTEM_PROMPT", () => {
   it("is about reading a document, not about any one field or note-taking tool", () => {
     expect(SYSTEM_PROMPT).not.toMatch(/obsidian|biolog|callout|wikilink/i);
     expect(SYSTEM_PROMPT.length).toBeGreaterThan(200);
+  });
+  it("asks for an answer a reader finds their place in: short paragraphs, the words each turns on in bold, and steps as a list, for a document and for a collection alike", () => {
+    for (const prompt of [SYSTEM_PROMPT, COLLECTION_SYSTEM_PROMPT]) {
+      expect(prompt).toContain(SETTING);
+      expect(prompt).not.toMatch(/plain text|asterisks, bold/);
+    }
+    expect(SETTING).toMatch(/no paragraph longer than three sentences/);
+    expect(SETTING).toMatch(/between two asterisks on each side/);
+    expect(SETTING).toMatch(/a step with its number and a full stop, anything else with a hyphen and a space/);
+    // What the panel cannot show is still ruled out, and so is stressing what the app reads.
+    expect(SETTING).toMatch(/no headings, tables or LaTeX/);
+    expect(SETTING).toMatch(/never within quotation marks/);
   });
 });
 
@@ -127,5 +152,33 @@ describe("a question put to a collection", () => {
     expect(COLLECTION_SYSTEM_PROMPT).toContain("[2, p. 5]");
     expect(COLLECTION_SYSTEM_PROMPT).toContain("250 words");
     expect(COLLECTION_SYSTEM_PROMPT).not.toMatch(/obsidian|biolog|callout|wikilink/i);
+  });
+});
+
+describe("a page to be translated", () => {
+  const page = { title: "Attention Is\nAll You Need", page: 3, text: "\nThe model uses scaled\ndot-product attention.\n", before: "", after: "" };
+  const req: AskRequest = { ...base, question: "", language: "Simplified Chinese", translating: page };
+
+  it("is sent with the language, the document's name and the page's number, and nothing of a page before or after where there is none", () => {
+    expect(buildPrompt(req)).toBe(['Translate this page into Simplified Chinese.', 'The document is called "Attention Is All You Need". This is its page 3.', 'The page:\n"""\nThe model uses scaled\ndot-product attention.\n"""'].join("\n\n"));
+  });
+
+  it("has the end of the page before and the beginning of the page after with it, for a sentence that runs over", () => {
+    const text = buildPrompt({ ...req, translating: { ...page, before: "which is why the", after: "and so on." } });
+    expect(text).toContain('page 3.\n\nThe end of the page before:\n"""\nwhich is why the\n"""\n\nThe page:\n"""');
+    expect(text.endsWith('attention.\n"""\n\nThe beginning of the page after:\n"""\nand so on.\n"""')).toBe(true);
+  });
+
+  it("is given the instructions for translating, whatever else the request holds", () => {
+    expect(systemPrompt(req)).toBe(TRANSLATING_SYSTEM_PROMPT);
+    expect(systemPrompt({ ...req, starters: true, sources: [], placing: { title: "T", wanted: [], questions: [] } })).toBe(TRANSLATING_SYSTEM_PROMPT);
+    expect(TRANSLATING_SYSTEM_PROMPT).toContain("@@ <kind> | <first words> | <last words>");
+    expect(TRANSLATING_SYSTEM_PROMPT).toContain('reply with the single line "@@ same" and nothing else');
+  });
+
+  it("names the kinds of block by the letters the app reads them by", () => {
+    const named = [...TRANSLATING_SYSTEM_PROMPT.matchAll(/\b([a-z]) for (?:the|a) /g)].map((m) => m[1]!);
+    expect(named).toEqual(["t", "h", "p", "c", "n"]);
+    expect(named.map((k) => parseTranslation(`@@ ${k} | Some words\nText`, true).blocks[0]!.kind)).toEqual(["title", "heading", "text", "caption", "note"]);
   });
 });

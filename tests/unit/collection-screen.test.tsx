@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CollectionView, DocSummary, SourceView } from "../../src/shared/types";
+import { coverOf } from "../../src/renderer/src/cover";
 import { stubApp } from "./helpers/app-stub";
 
 // The questions panel has tests of its own; here it only says what it was given.
@@ -49,6 +50,19 @@ describe("the books of a collection", () => {
     render(<Collection id="c" onBack={() => {}} onOpenDoc={() => {}} />);
     await screen.findByRole("heading", { name: "Pair" });
     await waitFor(() => expect([...document.querySelectorAll(".sources .book")].map((b) => b.className.match(/cover-\d+/)?.[0])).toEqual(["cover-9", "cover-7"]));
+  });
+
+  it("have their folder's colour when the reader made it, and their own when the AI's folders are put away", async () => {
+    const { app } = stubApp();
+    app.collection.get.mockResolvedValue(view());
+    // A colour that the second book does not have by itself, so that it shows where it comes from.
+    const other = coverOf("doc-b") === "cover-4" ? 5 : 4;
+    app.topics.get.mockResolvedValue({ on: false, left: 0, topics: [{ id: "t1", name: "Papers", docs: ["doc-a"], cover: 7, hand: true }, { id: "t2", name: "Others", docs: ["doc-b"], cover: other }] });
+    render(<Collection id="c" onBack={() => {}} onOpenDoc={() => {}} />);
+    await screen.findByRole("heading", { name: "Pair" });
+    const covers = () => [...document.querySelectorAll(".sources .book")].map((b) => b.className.match(/cover-\d+/)?.[0]);
+    await waitFor(() => expect(covers()[0]).toBe("cover-7"));
+    expect(covers()[1]).toBe(coverOf("doc-b"));
   });
 });
 

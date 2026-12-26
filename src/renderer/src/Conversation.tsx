@@ -2,11 +2,12 @@ import { said, t } from "../../shared/i18n";
 import { drawnFrom } from "../../shared/drawn";
 import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { closed, curly, headed, paragraphs, pieces } from "../../shared/answer";
+import { closed, curly, headed, lines, paragraphs, pieces, soFar, type Line } from "../../shared/answer";
 import { lettersOf } from "../../shared/language";
 import { askings, briefly, correctedBy, idOf, nexts, numbersOf, ownAnswer, pointsOf, widthOf, withCores, withStandings } from "../../shared/map";
 import type { Anchor, AskUpdate, Box, Move, Place, PointId, Question, SourceView, Turn } from "../../shared/types";
-import { EDGE, clear, settle, under } from "./beside";
+import { EDGE, REACH, clear, settle, under } from "./beside";
+import { Edge } from "./Divider";
 import { Bin, Check, Chevron, Close, Copy, Plus, Send } from "./icons";
 import type { Asked, Margin } from "./PdfView";
 import type { Selected } from "./selection";
@@ -14,6 +15,7 @@ import { VoiceInput } from "./VoiceInput";
 import { ChooseHere, NO_AI, Problem, signedOut, whenChosen } from "./ChooseHere";
 import { regain } from "./focus";
 import { leaveTyped, typedLeft, type Typed } from "./left";
+import { roomIn } from "./glide";
 import "./conversation.css";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -132,18 +134,53 @@ const LEAD = 260;
 /** The first of several things alike: one with its name set off, an item of a list, or a step. */
 const ONE_OF = /^(\*\*|– |\d+[.)] )/;
 
-/** Half of a way to a page is not shown while the rest is on its way. */
-const HALF = /\s*\[[^\]]{0,24}$/;
+/** What a paragraph of an answer is set as: its plain lines as they are, and each run of items or of steps as a list. */
+interface Block {
+  list?: "items" | "steps";
+  lines: Line[];
+}
+function blocks(paragraph: string): Block[] {
+  const out: Block[] = [];
+  for (const line of lines(paragraph)) {
+    const list = line.mark === undefined ? undefined : line.mark === "–" ? "items" : "steps";
+    const last = out.at(-1);
+    if (last && last.list === list) last.lines.push(line);
+    else out.push({ lines: [line], ...(list ? { list } : {}) });
+  }
+  return out;
+}
 
 export function TurnView({ turn, arriving, corrected, collection, onPage }: { turn: Turn; arriving: boolean; /** The number of the question whose answer put this one right. */ corrected?: number | undefined; collection: InCollection | undefined; onPage?: ToPage | undefined }) {
-  const all = headed(paragraphs(arriving ? turn.answer.replace(HALF, "") : turn.answer));
+  // One that was stopped, or failed, is as half done as one that is arriving, and stays as it looked then.
+  const all = headed(paragraphs(arriving || turn.status !== "done" ? soFar(turn.answer) : turn.answer));
   return (
     <div className="answer">
-      {all.map((p, i) => (
-        <p key={i} data-lead={(i === 0 && all.length > 1 && p.length <= LEAD && !ONE_OF.test(p)) || undefined}>
-          <Set text={p} collection={collection} onPage={onPage} />
-        </p>
-      ))}
+      {all.flatMap((p, i) =>
+        blocks(p).map((b, j, its) => {
+          // What comes under a line of the same paragraph stands close to it: the line leads to it.
+          const under = j > 0 || undefined;
+          if (!b.list)
+            return (
+              <p key={`${i}.${j}`} data-under={under} data-lead={(i === 0 && its.length === 1 && all.length > 1 && p.length <= LEAD && !ONE_OF.test(p)) || undefined}>
+                <Set text={b.lines.map((l) => l.text).join("\n")} collection={collection} onPage={onPage} />
+              </p>
+            );
+          const List = b.list === "steps" ? "ol" : "ul";
+          return (
+            // The marks are the answer's own, so a step keeps its number wherever the list begins; all of a list's words begin on one line down the page.
+            <List key={`${i}.${j}`} role="list" data-under={under} style={{ "--mark": Math.max(...b.lines.map((l) => l.mark!.length)) } as CSSProperties}>
+              {b.lines.map((l, k) => (
+                <li key={k}>
+                  <span className="mark">{l.mark}</span>
+                  <span>
+                    <Set text={l.text} collection={collection} onPage={onPage} />
+                  </span>
+                </li>
+              ))}
+            </List>
+          );
+        }),
+      )}
       {arriving && (turn.waiting || all.length === 0) && <div className="turn-note thinking">{turn.waiting ? said(turn.waiting) : t("Thinking…")}</div>}
       {!arriving && turn.status === "failed" && <div className="turn-note failed">{t("Failed: {0}", said(turn.error ?? "unknown error"))}</div>}
       {!arriving && turn.status === "failed" && signedOut(turn.error ?? "") && <ChooseHere />}
@@ -217,6 +254,10 @@ export interface Desk {
   move: (id: PointId, move: Move) => Promise<void>;
   /** Puts away what is open. */
   fold: () => void;
+  /** What is open now, for `aside` to be told of once a press elsewhere has come to something: a new question, the number of one that was asked, or null. */
+  seen: () => Seen;
+  /** The reader pressed somewhere else while `of` was open: it is put away, unless words are written in it that were not sent. What was begun or opened since the press is not what they pressed away from, and stays. */
+  aside: (of: Seen) => void;
   /** Keeps what the reader said of an answer in their own words. */
   say: (id: PointId, text: string) => Promise<void>;
   /** Has the AI hold those words against the answer. */
@@ -233,6 +274,9 @@ export interface Suggested {
   canSuggest: boolean;
   suggesting: boolean;
 }
+
+/** What is open beside the pages at one moment: a new question as it was begun, the number of one that was asked, or nothing. */
+export type Seen = object | number | null;
 
 /** A question as it is listed elsewhere: its number, its words, and where it stands; no page when it is about none. */
 export interface Listed {
@@ -270,6 +314,8 @@ export function Conversation({
   selection = null,
   onClearSelection,
   attention = 0,
+  opening = null,
+  unseen = false,
   margin,
   show,
   onAsked,
@@ -288,6 +334,10 @@ export function Conversation({
   onClearSelection?: () => void;
   /** Raised each time the reader chooses to ask: a new question is then begun. */
   attention?: number;
+  /** Words the question begun next starts with, for the reader to go on from: read when `attention` is raised. */
+  opening?: string | null;
+  /** The reader last chose to ask from where what is beside the pages could not be seen, in another view or under what lay over it: a question is begun then, and none put away. */
+  unseen?: boolean;
   margin?: Margin | null | undefined;
   /** A question to open; a new object each time. */
   show?: { n: number; /** Which of its follow-ups. */ i?: number } | null;
@@ -345,7 +395,7 @@ export function Conversation({
   const asked = useRef<{ turn: string; placed: boolean; top: boolean } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   /** Where the open flag stands beside the pages, and how tall it may be. Set anew for each one opened, and once more when one opened out of sight is come to. */
-  const pin = useRef<{ key: number | null; margin: Margin; settled: boolean; above: boolean; top: number; room: number; from: number; /** Lying over the page, it has been seen whole. */ whole?: boolean } | null>(null);
+  const pin = useRef<{ key: number | null; margin: Margin; settled: boolean; above: boolean; /** Above its passage, it stands on it: its foot is held where its room ends, and it is as tall as what is in it. */ foot?: boolean; top: number; room: number; from: number; /** Lying over the page, it has been seen whole. */ whole?: boolean } | null>(null);
   /** The field the reader is to be typing in as soon as it is there: 0 for the new question, true for whichever is open. */
   const typeNext = useRef<number | boolean>(false);
   /** True when this panel opened while an answer was already arriving, so it may have missed pieces of it. */
@@ -363,11 +413,25 @@ export function Conversation({
   /** The question removed last, for as long as putting it back is offered. */
   const [gone, setGone] = useState<number | null>(null);
   const type = (text: string) => field !== null && write((t) => ({ ...t, [field]: text }));
-  /** What was said goes after what is already typed; the reader reads it over and sends it themselves. */
+  /** What has been made out of what the reader is saying into the field, while they say it: "" until there is something, null when they are not speaking. */
+  const [hearing, setHearing] = useState<string | null>(null);
+  /** What was said goes after what is already typed. */
+  const after = (typed: string, said: string) => (typed.trim() && said ? `${typed.trimEnd()} ${said}` : said || typed);
+  /** The reader reads over what they said and sends it themselves. */
   const heard = (text: string) => {
     if (field === null) return;
-    write((t) => ({ ...t, [field]: t[field]?.trim() ? `${t[field]!.trimEnd()} ${text}` : text }));
+    write((t) => ({ ...t, [field]: after(t[field] ?? "", text) }));
     box.current?.focus({ preventScroll: true });
+  };
+  // Where the field is as tall as it gets, the latest of what is being said is what is seen of it.
+  useEffect(() => {
+    if (hearing && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [hearing]);
+
+  /** What the reader has before them where they write: the passage, and what was asked and answered about it. */
+  const atHand = (): string => {
+    const q = questions.find((x) => x.n === field);
+    return [field === 0 ? draft?.about?.anchor.quote : q?.anchor?.quote, ...(q?.turns.flatMap((turn) => [turn.question, turn.answer]) ?? [])].filter(Boolean).join("\n");
   };
 
   /** Begins a question, about what is selected if something is, and puts the reader in it. */
@@ -398,9 +462,30 @@ export function Conversation({
     setOpen((now) => (now === n && !folded ? null : n));
     if (folded) onUnfold?.();
   };
+  /** The words a new question was begun with, and its field as that left it: while the field is still so, they are not the reader's own. */
+  const opened = useRef<{ words: string; field: string } | null>(null);
   // Before the screen is drawn, so that what is typed the moment after choosing to ask is not lost.
   useLayoutEffect(() => {
-    if (attention > 0) begin(selection);
+    if (attention === 0) return;
+    // Lying over the page, a new question goes with the page, and may be pages away from where the reader is by now.
+    const away = () => {
+      const field = margin?.narrow ? root.current?.querySelector<HTMLElement>("[data-flag='0'] textarea")?.getBoundingClientRect() : undefined;
+      if (!field || !margin) return false;
+      const [middle, pane] = [(field.top + field.bottom) / 2, margin.pane.getBoundingClientRect()];
+      return middle < pane.top || middle > pane.bottom;
+    };
+    // Pressed again with nothing written, what brought a question beside the pages puts it away: it would only begin the same one. Not one the reader could not see as they pressed: that press asks for a question, and one is begun where they are.
+    if (inMargin && draft && !folded && !unseen && !away() && draft.about === selection && !(typed[0] ?? "").trim() && hearing === null) {
+      toggle(null);
+      return;
+    }
+    begin(selection);
+    const was = typed[0] ?? "";
+    // Words put there for a question the reader then did not write are not left for the next one.
+    const own = opened.current?.field === was ? was.slice(opened.current.words.length) : was;
+    opened.current = opening ? { words: opening, field: opening + own } : null;
+    // Nor kept for another day: only what the reader went on to write is (see `type`).
+    if ((opening ?? "") + own !== was) setTyped((all) => ({ ...all, 0: (opening ?? "") + own }));
   }, [attention]);
   // Before the screen is drawn, for where it is to stand is worked out then: with the question open already, nothing would be drawn again.
   useLayoutEffect(() => {
@@ -569,11 +654,13 @@ export function Conversation({
     return { top, bottom: Math.max(top, ...ends) };
   };
   // The reader has made the page so large that what is open lies over it: it is put away, to its flag, and the page can be read.
+  // Not where the pages were only given less room: that is told by the room in their pane, which may itself still reach as far as it did.
   const beside = useRef<{ narrow: boolean; width: number } | null>(null);
   useEffect(() => {
     const was = beside.current;
-    beside.current = margin ? { narrow: margin.narrow, width: margin.pane.clientWidth } : null;
-    if (margin?.narrow && was?.narrow === false && was.width === margin.pane.clientWidth && open !== null && running !== open && !folded) toggle(null);
+    const width = margin ? roomIn(margin.pane) : 0;
+    beside.current = margin ? { narrow: margin.narrow, width } : null;
+    if (margin?.narrow && was?.narrow === false && was.width === width && open !== null && running !== open && !folded) toggle(null);
   }, [margin]);
   /** A follow-up has just been sent. */
   const again = useRef(false);
@@ -615,9 +702,11 @@ export function Conversation({
         // One being written stays by its passage; what is answered is given room. Those before it are not covered while there is room for both.
         const before = items.slice(0, index).map((el) => el.offsetHeight);
         const top = inView ? Math.max(from + EDGE, Math.min(Math.max(wanted, under(before)), to - EDGE - (field === 0 ? ROOM : least))) : wanted;
-        // Lying over the page, it must leave its own passage to be read.
-        const spot = margin.narrow && inView ? clear({ from, to }, passage(wanted), before, field === 0 ? undefined : Math.min(least, ANSWERED)) ?? (field === 0 ? null : bring(wanted, Math.min(least, ANSWERED))) : null;
-        pin.current = { key: field, margin, settled: inView, above: spot !== null && spot.top < wanted, top, room: Math.min(least, to - EDGE - top), from: wanted, ...spot };
+        // Lying over the page, it must leave its own passage to be read. How tall it is, is known of one being written and of one that has its answer.
+        const tall = field === 0 ? items[index]!.offsetHeight : all || undefined;
+        const spot = margin.narrow && inView ? clear({ from, to }, passage(wanted), before, field === 0 ? undefined : Math.min(least, ANSWERED), tall) ?? (field === 0 ? null : bring(wanted, Math.min(least, ANSWERED))) : null;
+        const above = spot !== null && spot.top < wanted;
+        pin.current = { key: field, margin, settled: inView, above, foot: above && tall !== undefined, top, room: Math.min(least, to - EDGE - top), from: wanted, ...spot };
       } else {
         // Just sent: it goes up to where there is room for the answer, before any of that is there.
         if (held && now.key === 0 && field !== 0) {
@@ -625,12 +714,16 @@ export function Conversation({
           now.top = Math.max(from + EDGE, Math.min(seenAt, to - EDGE - least));
           now.room = to - EDGE - now.top;
           moved = seenAt - now.top;
-        } else if (now.key === 0 && field !== 0 && now.room < Math.min(least, ANSWERED)) {
-          // Over the page too little of it would be read there: the passage goes up to make room, and is covered only where it cannot.
+        } else if (!held && (now.key === 0 ? field !== 0 && (now.foot || now.room < Math.min(least, ANSWERED)) : now.foot && again.current)) {
+          // Over the page too little of it would be read there, and one that stands on its passage would rise a line at a time as its answer came:
+          // the passage goes up to make room, and is covered only where it cannot. Where the pages end too soon for that, what stood on its passage is read above it, from the top.
           const under = bring(wanted, Math.min(least, ANSWERED));
-          now.top = under?.top ?? Math.max(from + EDGE, Math.min(now.top, to - EDGE - least));
-          now.above = false;
-          now.room = under?.room ?? to - EDGE - now.top;
+          if (under || !now.foot) {
+            now.top = under?.top ?? Math.max(from + EDGE, Math.min(now.top, to - EDGE - least));
+            now.above = false;
+            now.room = under?.room ?? to - EDGE - now.top;
+          }
+          now.foot = false;
         }
         // Something more was asked in one that had gone out of sight with the page: its answer is wanted, and the page stays.
         if (!held && again.current && now.top < from + EDGE) {
@@ -651,7 +744,9 @@ export function Conversation({
       const { id: of, tall } = offered.current;
       items[index]!.style.maxHeight = `${tall !== null && Number(of.split(".")[0]) === field ? Math.min(tall, may) : may}px`;
     }
-    const tops = settle(flags.map((f) => f.down), items.map((el) => el.offsetHeight), index < 0 ? undefined : { index, top: pin.current!.top });
+    /** Where the foot of one that stands on its passage is held. */
+    const foot = index >= 0 && pin.current!.foot ? pin.current!.top + pin.current!.room : null;
+    const tops = settle(flags.map((f) => f.down), items.map((el) => el.offsetHeight), index < 0 ? undefined : { index, top: foot === null ? pin.current!.top : foot - items[index]!.offsetHeight });
     items.forEach((el, i) => {
       if (held && i === index) {
         const was = Number(el.dataset["at"] ?? NaN);
@@ -667,7 +762,8 @@ export function Conversation({
       }
       delete el.dataset["held"];
       el.dataset["at"] = String(Math.round(tops[i]!));
-      el.style.translate = `0 ${Math.round(tops[i]!)}px`;
+      // By its own height, which the page then keeps to without being told: what is written in it makes it taller upwards.
+      el.style.translate = foot !== null && i === index ? `0 calc(${Math.round(foot)}px - 100%)` : `0 ${Math.round(tops[i]!)}px`;
       // Only a flag that already stands somewhere is seen to move.
       if (!el.dataset["stood"]) requestAnimationFrame(() => (el.dataset["stood"] = "true"));
     });
@@ -783,6 +879,8 @@ export function Conversation({
       begin: (question, about, suggested = true) => ask(question, null, { about, suggested }),
       suggest: () => suggest(),
       fold: () => toggle(null),
+      seen: () => (folded ? null : (draft ?? open)),
+      aside: (of) => void (of !== null && seen !== null && (draft ?? open) === of && !writing && hearing === null && toggle(null)),
       find: async (passage) => (await margin?.find(passage).catch(() => [])) ?? [],
       place: async (ids) => {
         if (!providerId) throw new Error(NO_AI);
@@ -808,7 +906,8 @@ export function Conversation({
   const send = async () => {
     if (field === null) return;
     const question = (typed[field] ?? "").trim();
-    if (!question || running !== null || !ready || !providerId) return;
+    // While the reader speaks, what is in the field is not yet what they said.
+    if (!question || running !== null || !ready || !providerId || hearing !== null) return;
     typeNext.current = true;
     const sent = field;
     try {
@@ -993,16 +1092,16 @@ export function Conversation({
   /** What stands over the field: what went wrong, or that there is nobody yet to answer what is typed there. Whoever is only reading is not told of that. */
   const over = alert || (ready && providerId === null && <Problem text={NO_AI} />);
   /** The words being typed, and what can be done with them. They are in two pieces: a new question is written on its flag. */
-  const words = (placeholder: string): ReactNode => <textarea ref={box} rows={1} value={typed[field ?? 0] ?? ""} placeholder={placeholder} aria-label={placeholder} disabled={!ready} onChange={(e) => type(e.target.value)} onKeyDown={onKeyDown} />;
+  const words = (placeholder: string): ReactNode => <textarea ref={box} rows={1} value={after(typed[field ?? 0] ?? "", hearing ?? "")} placeholder={placeholder} aria-label={placeholder} disabled={!ready} readOnly={hearing !== null} onChange={(e) => type(e.target.value)} onKeyDown={onKeyDown} />;
   const actions = (
     <div className="actions">
-      <VoiceInput disabled={!ready} onText={heard} onError={setError} />
+      <VoiceInput disabled={!ready} said={atHand} onHearing={setHearing} onText={heard} onError={setError} />
       {running !== null && running === open ? (
         <button className="btn" onClick={stop}>
           {t("Stop")}
         </button>
       ) : (
-        <button className="btn icon primary" aria-label={t("Send")} title={running === null ? t("Send (Return)") : t("An answer is still arriving")} onClick={send} disabled={!ready || !providerId || running !== null || !(typed[field ?? 0] ?? "").trim()}>
+        <button className="btn icon primary" aria-label={t("Send")} title={running === null ? t("Send (Return)") : t("An answer is still arriving")} onClick={send} disabled={!ready || !providerId || running !== null || hearing !== null || !(typed[field ?? 0] ?? "").trim()}>
           <Send />
         </button>
       )}
@@ -1043,6 +1142,8 @@ export function Conversation({
       )}
     </>
   );
+  /** The edge of what is open, which the reader takes hold of to make it wider, where the pages let its width be changed. */
+  const edge = margin?.widen && !folded && <Edge width={margin.slip} onWidth={margin.widen} alone={margin.narrow} />;
   const showing = inMargin && !folded && (field !== null || (questions.length === 0 && ready && left.length > 0));
   useLayoutEffect(() => onBeside?.(showing), [showing]);
   /** What went wrong while nothing is open. It stands in a corner of the window, so beside the pages, which move, it is not among what is drawn with them. */
@@ -1061,7 +1162,7 @@ export function Conversation({
   const invite = ready && questions.length === 0 && !folded && !(inMargin && draft);
 
   return (
-    <section ref={root} className={`conversation ${inMargin ? "margin" : "list"}`} aria-label={t("Questions")} data-narrow={margin?.narrow || undefined} data-tabs={margin?.narrow || folded || undefined} data-wide={margin?.wide || undefined} style={margin ? ({ left: `${margin.edge}px`, "--slip": `${margin.slip}px`, "--flags": `${margin.flags}px` } as CSSProperties) : undefined} hidden={margin === null}>
+    <section ref={root} className={`conversation ${inMargin ? "margin" : "list"}`} aria-label={t("Questions")} data-narrow={margin?.narrow || undefined} data-tabs={margin?.narrow || folded || undefined} data-wide={margin?.wide || undefined} style={margin ? ({ left: `${margin.edge}px`, "--slip": `${margin.slip}px`, "--flags": `${margin.flags}px`, "--reach": `${REACH}px` } as CSSProperties) : undefined} hidden={margin === null}>
       <p className="unseen" aria-live="polite">
         {told}
       </p>
@@ -1096,6 +1197,7 @@ export function Conversation({
           );
           return (
             <li key={q.n} data-flag={q.n} data-turn={`${q.n}.0`} data-open={isOpen || undefined} data-lengthy={(isOpen && lengthy(q.turns[read]?.question ?? "")) || undefined} data-past={(isOpen && past !== null) || undefined}>
+              {isOpen && edge}
               <button className="flag" aria-expanded={isOpen} title={(margin?.narrow || folded || (inMargin && q.turns[0] && folding(q.turns[0]) !== q.turns[0].question)) && !isOpen ? q.turns[0]?.question : undefined} onClick={() => toggle(q.n)} onPointerEnter={() => setPointed(q.n)} onPointerLeave={() => setPointed(null)} onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPointed(q.n)} onBlur={() => setPointed(null)}>
                 <span className="num">{numbers.get(idOf(q.n, read)) ?? numbers.get(idOf(q.n, 0))}</span>
                 <span className="text">{curly(q.turns[read] ? (isOpen ? (lengthy(q.turns[read]!.question) ? briefly(q.turns[read]!) : q.turns[read]!.question) : inMargin ? folding(q.turns[read]!) : briefly(q.turns[read]!)) : "")}</span>
@@ -1162,6 +1264,7 @@ export function Conversation({
       )}
       {draft && !folded && (
         <div className="draft" data-flag={0} data-open="true" role="group" aria-label={t("New question")}>
+          {edge}
           <div className="flag">{words(draft.about ? t("Ask about the selection") : inCollection ? t("Ask these documents") : t("Ask a question"))}</div>
           <button className="fold" aria-label={t("Close")} title={t("Close (Esc). What you typed is kept.")} onClick={() => toggle(null)}>
             <Close />

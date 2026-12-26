@@ -137,13 +137,19 @@ test("highlights and notes: made where the selection is, opened on the page, lis
   await expect(rows.locator(".quote")).toHaveText(["Alpha page one", "Beta page two"]);
   await expect(rows.locator(".words")).toHaveText(["My own remark."]);
   await win.getByRole("button", { name: "Edit" }).click();
-  await expect(rows.nth(0).getByRole("textbox", { name: "Your note" })).toHaveValue("");
+  // Where there is no note yet, none waits to be filled in: it is asked for.
+  await expect(rows.nth(0).getByRole("textbox")).toHaveCount(0);
+  await rows.nth(0).getByRole("button", { name: "Add a note" }).click();
   await expect(rows.nth(1).getByRole("textbox", { name: "Your note" })).toHaveValue("My own remark.");
   await rows.nth(0).getByRole("textbox", { name: "Your note" }).fill("The first line.");
   await win.keyboard.press("Escape");
   await expect(flags(1)).toHaveCount(1);
-  await win.getByRole("textbox", { name: "Document note" }).fill("Read for the layout.");
-  await win.keyboard.press("Escape");
+  await win.getByRole("button", { name: "Done" }).click();
+  // A note of the reader's own, written where they are in the document.
+  await win.getByRole("button", { name: "Add note" }).click();
+  await win.getByRole("textbox", { name: "Your note" }).fill("Read for the layout.");
+  await win.getByRole("button", { name: "Save" }).click();
+  await expect(win.locator(".leaf li.jotted .words")).toHaveText("Read for the layout.");
   if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-notebook.png` });
   await win.getByRole("button", { name: /Beta page two/ }).click();
   await expect(marks(2)).toBeInViewport();
@@ -151,7 +157,7 @@ test("highlights and notes: made where the selection is, opened on the page, lis
   // Copied as Markdown (into a file here, so the test leaves the real clipboard alone).
   await win.getByRole("button", { name: "Copy as Markdown" }).click();
   await expect(win.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await readFile(clipboard, "utf8")).toBe('# two-pages\n\n*two-pages.pdf*\n\nRead for the layout.\n\n## Highlights\n\n> p. 1: "Alpha page one" (teal)\n\n**Note:** The first line.\n\n> p. 2: "Beta page two" (blue)\n\n**Note:** My own remark.\n');
+  expect(await readFile(clipboard, "utf8")).toBe('# two-pages\n\n*two-pages.pdf*\n\n## Highlights\n\n> p. 1: "Alpha page one" (teal)\n\n**Note:** The first line.\n\nRead for the layout.\n\n> p. 2: "Beta page two" (blue)\n\n**Note:** My own remark.\n');
 
   const [folder] = await readdir(library);
   const record = JSON.parse(await readFile(join(library, folder!, "record.json"), "utf8"));

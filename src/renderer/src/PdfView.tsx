@@ -15,9 +15,11 @@ import { countOf, sentenceFor } from "../../shared/rests";
 import { textIn, textOf } from "./seek";
 import { arrange, findQuote, usualSlip, type Arrangement } from "./beside";
 import { Divider } from "./Divider";
+import { drawnAt, glide, roomIn, type Drawn, type Stood } from "./glide";
 import { NoteCard, SelectionBar, isPassage, isTerm, type Spot } from "./PageTools";
 import { caretNear, dragTo, wholeWords, type Caret } from "./drag";
 import { anchorFromSelection, boxesFrom, noteAt, type Selected } from "./selection";
+import { paintTwin, watchPointer, type Pointed } from "./twin";
 import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -210,7 +212,7 @@ export interface Asked {
 const BROUGHT = -1;
 
 /** A place on a page to bring into view: at the top, or with the passage there shown until the reader clicks on the pages. */
-export type GoTo = Place & { top?: boolean; quote?: string; /** What an answer says of the page, where it quotes nothing from it. */ claim?: string };
+export type GoTo = Place & { top?: boolean; quote?: string; /** What an answer says of the page, where it quotes nothing from it. */ claim?: string; /** From where to where down the page the passage reaches that is wanted: one that is wholly in the pane already is left where it is. */ seen?: { from: number; to: number } };
 
 /** What is drawn beside the pages is told where the pages are, and scrolls with them. */
 export interface Margin {
@@ -225,6 +227,8 @@ export interface Margin {
   wide: boolean;
   /** There is no room beside the page for more than a flag's number. */
   narrow: boolean;
+  /** Gives what is open the width the reader drags it to, null for the usual one. Absent where its width cannot be changed. */
+  widen?: (width: number | null) => void;
   /** How far down the pane's contents a place on a page is. */
   down: (place: Place) => number;
   /** The place at the top of what is being read now. */
@@ -357,6 +361,7 @@ export function PdfView({
   color,
   margin,
   beside = false,
+  turned = 0,
   chosen = null,
   size = 1,
   print = 1,
@@ -373,6 +378,9 @@ export function PdfView({
   sought = null,
   onDocument,
   onHere,
+  twin,
+  onPoint,
+  onPress,
   onHighlight,
   onColorNote,
   onAsk,
@@ -390,6 +398,12 @@ export function PdfView({
   margin?: (m: Margin | null | undefined) => ReactNode;
   /** Something is open beside the pages: they move over for it. Otherwise they are in the middle. */
   beside?: boolean;
+  /**
+   * How many times the reader has given or taken the room beside the pages, as for a column that stands there. The pages
+   * then go over to their new place as they do when something is opened over their margin; a window that is only
+   * resized has them there at once.
+   */
+  turned?: number;
   /** The width the reader gave to what is opened beside the pages, null for the usual one. `onChoose` is told as they change it, and `onArranged` the width it then has. */
   chosen?: number | null;
   onChoose?: (width: number | null) => void;
@@ -400,8 +414,8 @@ export function PdfView({
   print?: number;
   onFull?: (full: boolean) => void;
   onOpenAsked?: (n: number) => void;
-  /** A click on the pages that selected nothing: what lies over them may go, and what stands beside them too, unless the click opened a highlight. */
-  onElsewhere?: () => void;
+  /** A click on the pages that selected nothing: what lies over them may go, and what stands beside them too, unless the click opened a highlight. `onAsked` when it was on a passage that a question is about, which it opens. Told as the press comes; what it gives back is done once no second press has followed. */
+  onElsewhere?: (onAsked: boolean) => (() => void) | undefined;
   /** Whether the document's first lines, and so its title, have been scrolled out of sight. */
   onTitleGone?: (gone: boolean) => void;
   onPlace?: (at: Place) => void;
@@ -429,6 +443,12 @@ export function PdfView({
   onDocument?: (doc: PDFDocumentProxy, here: () => number, at: () => Place, reading: () => Place) => void;
   /** Told the page being read, each time it is another. */
   onHere?: (page: number) => void;
+  /** A passage that answers to what the reader points at beside the pages: tinted. */
+  twin?: readonly Box[] | undefined;
+  /** Told where on the pages the pointer is, at most once a frame and not while a selection is dragged out; null once it is on none of them. Given only while something wants to know. */
+  onPoint?: ((at: Pointed | null) => void) | undefined;
+  /** Told of a click on a page that selected nothing and opened neither a highlight nor a question. */
+  onPress?: ((at: Pointed) => void) | undefined;
   onEditNote: (id: number, text: string) => Promise<void>;
   onRemoveNote: (id: number) => Promise<void>;
 }) {
@@ -453,6 +473,9 @@ export function PdfView({
   openAsked.current = onOpenAsked;
   const elsewhere = useRef(onElsewhere);
   elsewhere.current = onElsewhere;
+  const choose = useRef(onChoose);
+  choose.current = onChoose;
+  const chooses = onChoose !== undefined;
   const titleGone = useRef(onTitleGone);
   titleGone.current = onTitleGone;
   const placed = useRef(onPlace);
@@ -532,6 +555,12 @@ export function PdfView({
     const el = pages.current?.querySelector<HTMLElement>(`[data-page="${at.page}"]`);
     if (!pane || !el) return false;
     const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    if (at.seen) {
+      if (top + at.seen.from * el.offsetHeight >= pane.scrollTop && top + at.seen.to * el.offsetHeight <= pane.scrollTop + pane.clientHeight) return true;
+      // To the line being read, and a little over it, so that its page stays the one being read: what asked for it shows that page.
+      pane.scrollTop = top + at.y * el.offsetHeight - pane.clientHeight * READ_AT + 2;
+      return true;
+    }
     pane.scrollTop = top + at.y * el.offsetHeight - (at.top ? 0 : Math.max(pane.clientHeight / 3, Math.min(under - pane.getBoundingClientRect().top + 32, pane.clientHeight * 0.8)));
     return true;
   };
@@ -544,6 +573,17 @@ export function PdfView({
     const first = sought?.now[0];
     if (first) show({ page: first.page, y: first.y }, sought?.under);
   }, [sought]);
+
+  // Drawn anew when the pages are laid out again: they are new ones then.
+  useEffect(() => {
+    if (pages.current) paintTwin(pages.current, twin ?? []);
+  }, [twin, laid]);
+  const pointed = useRef(onPoint);
+  pointed.current = onPoint;
+  const pointerWanted = onPoint !== undefined;
+  useEffect(() => (pointerWanted && pages.current ? watchPointer(pages.current, (at) => pointed.current?.(at)) : undefined), [pointerWanted]);
+  const pressedOn = useRef(onPress);
+  pressedOn.current = onPress;
 
   const told = useRef(onDocument);
   told.current = onDocument;
@@ -605,7 +645,10 @@ export function PdfView({
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const measure = () => setSize((now) => (now.width === el.clientWidth && now.height === el.clientHeight ? now : { width: el.clientWidth, height: el.clientHeight }));
+    const measure = () => {
+      const [width, height] = [roomIn(el), el.clientHeight];
+      setSize((now) => (now.width === width && now.height === height ? now : { width, height }));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -690,6 +733,41 @@ export function PdfView({
   // as just above: before that they would answer for the old one.
   const [taken, setTaken] = useState({ left, pageWidth, slip, flags, wide, narrow });
   useLayoutEffect(() => setTaken({ left, pageWidth, slip, flags, wide, narrow }), [left, pageWidth, slip, flags, wide, narrow]);
+
+  // The reader has given or taken the room beside the pages. The pane has its new width in this very moment, so the
+  // pages are arranged for it now and not a frame later, when part of them would have been drawn cut off; and where
+  // the page at the top of the pane is drawn is kept, with where each thing beside the pages is, for them to go over
+  // from there.
+  const lastTurned = useRef(turned);
+  const leaving = useRef<{ page: HTMLElement; was: Drawn; beside: Stood[] } | null>(null);
+  /** Stops the pages where they are, while they are going over. */
+  const going = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (lastTurned.current === turned) return;
+    lastTurned.current = turned;
+    const pane = scroller.current;
+    const host = pages.current;
+    if (!pane || !host) return;
+    const now = { width: roomIn(pane), height: pane.clientHeight };
+    if (now.width === width && now.height === height) return;
+    const top = [...host.querySelectorAll<HTMLElement>("[data-page]")].findLast((p) => p.offsetTop <= pane.scrollTop) ?? host.querySelector<HTMLElement>("[data-page]");
+    const beside = [...pane.querySelectorAll<HTMLElement>(":scope > .margin :is([data-flag], .invite)")].map((el) => ({ el, was: drawnAt(el) }));
+    leaving.current = top ? { page: top, was: drawnAt(top), beside } : null;
+    // Only for the arrangement that follows from this: it is taken before anything else can happen.
+    queueMicrotask(() => (leaving.current = null));
+    setSize(now);
+  }, [turned]);
+  // They have taken their new places, and what stands at their edge its own.
+  useLayoutEffect(() => {
+    const from = leaving.current;
+    leaving.current = null;
+    const pane = scroller.current;
+    const host = pages.current;
+    if (!from || !pane || !host || !from.page.isConnected) return;
+    going.current?.();
+    going.current = glide(pane, host, from.page, from.was, from.beside);
+  }, [taken]);
+  useEffect(() => () => going.current?.(), []);
   // What floats over a passage would be left behind when the pages move over.
   useEffect(() => {
     setBar(null);
@@ -753,12 +831,15 @@ export function PdfView({
       const mark = id === null ? undefined : drawn.current.find((m) => m.id === id);
       const at = mark && under(mark.boxes);
       setCard(mark && at ? { id: mark.id, at, focus: true } : null);
+      const where = mark || !el || !rect ? null : { page: Number(el.dataset["page"]), x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
+      const about = where ? noteAt(drawnAsked.current.filter((q) => q.n > 0).map((q) => ({ id: q.n, boxes: q.boxes })), where) : null;
       // What lies over the pages goes at once. What stands beside them goes when no second press follows, which takes a word: the pages move back as it does.
       const over = pane.dataset["narrow"] !== undefined;
-      if (over || !mark) leaving = window.setTimeout(() => elsewhere.current?.(), over ? 0 : TWICE);
-      if (mark || !el || !rect) return;
-      const about = noteAt(drawnAsked.current.filter((q) => q.n > 0).map((q) => ({ id: q.n, boxes: q.boxes })), { page: Number(el.dataset["page"]), x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height });
+      // It is told of the press now, while what the press is about is still what is open, and what it gives back is done then.
+      const then = over || !mark ? elsewhere.current?.(about !== null) : undefined;
+      if (then) leaving = window.setTimeout(then, over ? 0 : TWICE);
       if (about) openAsked.current?.(about);
+      else if (where) pressedOn.current?.(where);
     };
 
     /** The selection, kept to the pages: a drag that ends outside them must not pull in the text of the rest of the window. */
@@ -898,7 +979,7 @@ export function PdfView({
 
   const opened = card && marks.find((m) => m.id === card.id);
   const pane = scroller.current;
-  const within = pane ? { left: pane.scrollLeft + GAP, right: pane.scrollLeft + pane.clientWidth - GAP } : undefined;
+  const within = pane ? { left: pane.scrollLeft + GAP, right: pane.scrollLeft + roomIn(pane) - GAP } : undefined;
 
   const edge = useMemo((): Margin | null => {
     const el = scroller.current;
@@ -912,6 +993,7 @@ export function PdfView({
       flags: taken.flags,
       wide: taken.wide,
       narrow: taken.narrow,
+      ...(chooses ? { widen: (width: number | null) => choose.current?.(width) } : {}),
       down: ({ page, y }) => {
         const at = sheet(page);
         return at ? at.offsetTop + y * at.offsetHeight : 0;
@@ -919,7 +1001,7 @@ export function PdfView({
       here: () => placeAt(host, el.scrollTop + HERE),
       find: (anchor) => find(laid.doc, anchor),
     };
-  }, [laid, taken]);
+  }, [laid, taken, chooses]);
 
   return (
     <div className="pdf" ref={scroller} role="region" aria-label={t("Pages")} tabIndex={0} data-narrow={narrow || undefined} data-beside={beside || undefined} style={{ "--shift": `${shift}px` } as CSSProperties} onScroll={(e) => scrolled(e.currentTarget)}>

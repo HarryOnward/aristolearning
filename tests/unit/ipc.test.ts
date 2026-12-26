@@ -646,9 +646,15 @@ describe("voice input", () => {
 
   it("says which model it needs, how big it is and where it comes from, until the model is there", async () => {
     await start(null);
-    expect(await value<SpeechStatus>("speech:status")).toEqual({ ready: false, model: { name: "Tiny", bytes: 1000, source: "example.org" } });
+    expect(await value<SpeechStatus>("speech:status")).toEqual({ ready: false, keepsUp: false, model: { name: "Tiny", bytes: 1000, source: "example.org" } });
     expect(await call("speech:transcribe", second())).toEqual({ ok: false, error: "Download the speech model first." });
     expect(speech.engine.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("says whether what recognises keeps up with someone speaking, so that their words can be shown as they say them", async () => {
+    speech.engine = { keepsUp: true, transcribe: speech.engine.transcribe };
+    await start(null);
+    expect((await value<SpeechStatus>("speech:status")).keepsUp).toBe(true);
   });
 
   it("downloads the model once, reporting progress now and then rather than for every piece", async () => {
@@ -698,6 +704,55 @@ describe("voice input", () => {
     const both = await value<CollectionSummary>("collection:create", "Both", [one, two]);
     await value("speech:transcribe", second(), { id: both.id, collection: true });
     expect(heard()).toEqual(expect.arrayContaining(["isobutane", "BLEU"]));
+  });
+
+  it("tells the engine first the names in what was just asked and answered, and leaves out the plain words the model's own vocabulary shows it to know", async () => {
+    speech.needsModel = false;
+    host.pdf = fx("two-pages.pdf");
+    await start(join(tmp, "lib"));
+    const doc = await value<DocSummary>("library:add");
+    await writeFile(join(tmp, "lib", doc.id, "pages.json"), JSON.stringify(["The isobutane boils in the evaporator. The evaporator is cold, and isobutane is a gas."]));
+    const heard = () => vi.mocked(speech.engine.transcribe).mock.lastCall![1]!;
+    await value("speech:transcribe", second(), { id: doc.id, said: "Why is it cut there?\nThe enzyme Cas9 looks for a PAM motif." });
+    expect(heard().slice(0, 2)).toEqual(["PAM", "Cas9"]);
+    expect(heard()).toEqual(expect.arrayContaining(["isobutane", "evaporator"]));
+    for (const said of [7, null, ["Cas9"], { text: "Cas9" }]) {
+      await value("speech:transcribe", second(), { id: doc.id, said });
+      expect(heard()).not.toContain("Cas9");
+    }
+
+    // The vocabulary comes with the model. In it "evaporator" is among the commonest words, and "motif" a late one.
+    await mkdir(modelDir(speech.root, tiny), { recursive: true });
+    await writeFile(join(modelDir(speech.root, tiny), "tokenizer.json"), JSON.stringify({ model: { vocab: Object.fromEntries(["the", "evaporator", "enzyme", "looks", "cold", "gas", "boils", "cut", "there", "cell", "line", "grown", "fusion", ...Array.from({ length: 90 }, (_, i) => `w${i}`), "motif"].map((w, i) => [`Ġ${w}`, i])) } }));
+    await value("speech:transcribe", second(), { id: doc.id, said: "The enzyme Cas9 looks for a PAM motif." });
+    expect(heard().slice(0, 3)).toEqual(["motif", "PAM", "Cas9"]);
+    expect(heard()).toContain("isobutane");
+    expect(heard()).not.toContain("evaporator");
+
+    // What was asked and answered about the document before counts too, after what is before the reader now.
+    const file = join(tmp, "lib", doc.id, "record.json");
+    const record = JSON.parse(await readFile(file, "utf8")) as { questions: unknown[] };
+    record.questions = [{ n: 1, anchor: { page: 1, quote: "the dCas9 fusion" }, turns: [{ question: "What is K562?", answer: "A cell line. It is grown with sgRNA.", status: "done" }] }];
+    await writeFile(file, JSON.stringify(record));
+    await value("speech:transcribe", second(), { id: doc.id, said: "A PAM motif." });
+    expect(heard().slice(0, 5)).toEqual(["motif", "PAM", "sgRNA", "K562", "dCas9"]);
+    await value("speech:transcribe", second(), { id: doc.id });
+    expect(heard().slice(0, 3)).toEqual(["sgRNA", "K562", "dCas9"]);
+  });
+
+  it("says what has been said so far of a recording still being made, with no complaint when that is nothing yet, and tells the engine it is only that", async () => {
+    await start(join(tmp, "lib"));
+    // Before there is a model, and of too little or of silence, nothing has been said.
+    expect(await value("speech:transcribe", second(), undefined, true)).toBe("");
+    speech.needsModel = false;
+    expect(await value("speech:transcribe", new Float32Array(100), undefined, true)).toBe("");
+    expect(await value("speech:transcribe", new Float32Array(16000), undefined, true)).toBe("");
+    expect(speech.engine.transcribe).not.toHaveBeenCalled();
+    expect(await value("speech:transcribe", second(), undefined, true)).toBe("heard 16000 samples");
+    expect(vi.mocked(speech.engine.transcribe).mock.lastCall![2]).toBe(true);
+    await value("speech:transcribe", second());
+    expect(vi.mocked(speech.engine.transcribe).mock.lastCall![2]).toBe(false);
+    expect(await call("speech:transcribe", "no", undefined, true)).toEqual({ ok: false, error: "That recording could not be understood by the app." });
   });
 
   it("still recognises speech when the document's words cannot be had", async () => {
@@ -861,37 +916,100 @@ describe("collections, through the app's services", () => {
     expect(await call("collection:create", "x", "not a list")).toEqual(unclear);
     expect(await call("collection:create", "x", [a.id, 7])).toEqual(unclear);
     expect(await call("collection:create", 5, [a.id, a.id])).toEqual(unclear);
-    expect(await call("collection:create", "x", Array.from({ length: 201 }, () => a.id))).toEqual(unclear);
+    // A whole folder can be ticked at one press, so this is something a reader can meet: it is said plainly.
+    expect(await call("collection:create", "x", Array.from({ length: 201 }, () => a.id))).toEqual({ ok: false, error: "No more than 200 documents go into a collection at once." });
     expect(await call("collection:addDocs", "x", null)).toEqual(unclear);
     expect(await call("collection:removeDoc", "x", "2")).toEqual(unclear);
     expect(await call("collection:get", "../x")).toEqual({ ok: false, error: expect.stringContaining("not a collection id") });
     expect(await call("collection:create", "x", [a.id])).toEqual({ ok: false, error: "A collection needs at least two documents." });
   });
 
-  it("sorts the library only once the reader has allowed it, and keeps that choice", async () => {
+  /** A library of so many documents, about cities and about money by turns. */
+  const stocked = async (count: number): Promise<string> => {
     const lib = join(tmp, "lib");
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < count; i++) {
       const dir = join(lib, `20261222-1000${10 + i}`);
       await mkdir(dir);
       await writeFile(join(dir, "pages.json"), '["Text."]');
       await writeFile(join(dir, "record.json"), JSON.stringify({ version: 1, id: "", title: `${i % 2 ? "Money" : "Cities"} ${i}`, titleSource: "pdf", added: "2026-12-22T10:00:00.000Z", pages: 1, hasText: true, questions: [] }));
     }
+    return lib;
+  };
+
+  it("sorts the library only once the reader has allowed it, and keeps that choice", async () => {
+    const lib = await stocked(15);
     await start(lib);
     expect(await value("topics:get")).toEqual({ on: null, topics: [], left: 15 });
-    expect(await call("topics:sort")).toEqual({ ok: false, error: "Sorting into topics is switched off." });
+    expect(await call("topics:sort")).toEqual({ ok: false, error: "AI sorting is switched off." });
     expect(await value("topics:allow", true)).toMatchObject({ on: true });
     const sorted = await value<TopicsView>("topics:sort");
     expect(sorted.topics.map((t) => [t.name, t.docs.length])).toEqual([["About Cities", 8], ["About Money", 7]]);
     const [cities, money] = sorted.topics.map((t) => t.id);
     expect((await value<TopicsView>("topics:rename", cities, "Towns")).topics[1]!.name).toBe("Towns");
-    expect((await value<TopicsView>("topics:move", sorted.topics[0]!.docs[0], { id: money })).topics[0]!.docs).toHaveLength(8);
+    expect((await value<TopicsView>("topics:move", [sorted.topics[0]!.docs[0]], { id: money })).topics[0]!.docs).toHaveLength(8);
     expect((await value<TopicsView>("topics:merge", money, cities)).topics).toHaveLength(1);
-    expect(await call("topics:move", sorted.topics[0]!.docs[0], { nothing: 1 })).toEqual({ ok: false, error: "That topic could not be understood by the app." });
 
     await value("topics:allow", false);
     await start(lib);
     expect(await value("topics:get")).toMatchObject({ on: false, topics: [{ name: "Towns" }] });
     expect((await call("topics:split", cities)).ok).toBe(false);
+  });
+
+  it("makes folders by hand whatever the reader has said of sorting, takes documents out, and removes a folder", async () => {
+    await start(await stocked(3));
+    const [a, b] = ["20261222-100010", "20261222-100011"];
+    const made = await value<TopicsView>("topics:move", [a, b], { name: "Mine" });
+    expect(made).toMatchObject({ on: null, topics: [{ name: "Mine", hand: true }], left: 0 });
+    expect(made.topics[0]!.docs.toSorted()).toEqual([a, b]);
+    expect((await value<TopicsView>("topics:move", [a], null)).topics[0]!.docs).toEqual([b]);
+    expect((await value<TopicsView>("topics:remove", made.topics[0]!.id)).topics).toEqual([]);
+    expect(await value<DocSummary[]>("library:list")).toHaveLength(3);
+
+    // A folder is made by its name alone, with nothing in it.
+    const empty = await value<TopicsView>("topics:create", " Friday ");
+    expect(empty).toMatchObject({ on: null, topics: [{ name: "Friday", hand: true, docs: [] }], left: 0 });
+    expect(await call("topics:create", "friday")).toEqual({ ok: false, error: 'There is already a folder called "Friday".' });
+    expect(await call("topics:create", 5)).toEqual({ ok: false, error: "That folder could not be understood by the app." });
+    await value("topics:remove", empty.topics[0]!.id);
+
+    const unclear = { ok: false, error: "That folder could not be understood by the app." };
+    const many = Array.from({ length: 5001 }, () => a);
+    for (const bad of [[a, { name: "X" }], [[], { name: "X" }], [[1], { name: "X" }], [[a], undefined], [[a], { nothing: 1 }], [[a], { id: 5 }], [[a], "X"], [many, null]]) expect(await call("topics:move", ...bad)).toEqual(unclear);
+    expect(await call("topics:remove", 5)).toEqual(unclear);
+    expect(await call("topics:remove", "t99")).toEqual({ ok: false, error: "There is no such folder." });
+  });
+
+  it("tells the core whether the AI's folders are in sight", async () => {
+    await start(await stocked(15));
+    await value("topics:allow", true);
+    const sorted = await value<TopicsView>("topics:sort");
+    await value("topics:allow", false);
+    // Out of sight, a folder of the AI's is the reader's once they use its name: no second one of that name comes back beside it.
+    const taken = await value<TopicsView>("topics:move", [sorted.topics[0]!.docs[0]], { name: "About Money" });
+    const money = taken.topics.filter((t) => t.name === "About Money");
+    expect(money).toHaveLength(1);
+    expect(money[0]).toMatchObject({ id: sorted.topics[1]!.id, hand: true });
+    expect(money[0]!.docs).toHaveLength(8);
+    await value("topics:allow", true);
+    expect(await call("topics:rename", money[0]!.id, "About Cities")).toEqual({ ok: false, error: 'There is already a folder called "About Cities". Merge the two instead.' });
+    await value("topics:allow", false);
+    expect((await value<TopicsView>("topics:rename", money[0]!.id, "About Cities")).topics.map((t) => [t.name, t.docs.length])).toEqual([["About Cities", 15]]);
+  });
+
+  it("puts nothing of the reader's in a folder of the AI's that is out of sight", async () => {
+    await start(await stocked(15));
+    await value("topics:allow", true);
+    const sorted = await value<TopicsView>("topics:sort");
+    const [cities, money] = sorted.topics.map((t) => t.id);
+    const doc = sorted.topics[0]!.docs[0];
+    const mine = (await value<TopicsView>("topics:move", [doc], { name: "Mine" })).topics.find((t) => t.name === "Mine")!.id;
+    await value("topics:allow", false);
+    const none = { ok: false, error: "There is no such folder." };
+    expect(await call("topics:merge", mine, money)).toEqual(none);
+    expect(await call("topics:move", [doc], { id: cities })).toEqual(none);
+    expect((await value<TopicsView>("topics:get")).topics.map((t) => [t.name, t.docs.length])).toEqual([["About Cities", 7], ["About Money", 7], ["Mine", 1]]);
+    await value("topics:allow", true);
+    expect((await value<TopicsView>("topics:merge", mine, cities)).topics.map((t) => [t.name, t.docs.length])).toEqual([["About Cities", 8], ["About Money", 7]]);
   });
 
   it("takes only a colour there is for a book or a topic", async () => {
@@ -902,9 +1020,9 @@ describe("collections, through the app's services", () => {
     expect((await value<DocSummary[]>("library:list"))[0]!.cover).toBe(11);
     const not = { ok: false, error: "The app does not have that colour." };
     for (const cover of [12, -1, 1.5, "3", "mixed", undefined]) expect(await call("doc:setCover", id, cover)).toEqual(not);
-    const { topics } = await value<TopicsView>("topics:move", id, { name: "Pairs" });
-    expect((await value<TopicsView>("topics:setCover", topics[0]!.id, "mixed")).topics[0]!.cover).toBe("mixed");
-    for (const cover of [12, null, "red"]) expect(await call("topics:setCover", topics[0]!.id, cover)).toEqual(not);
+    const { topics } = await value<TopicsView>("topics:move", [id], { name: "Pairs" });
+    expect((await value<TopicsView>("topics:setCover", topics[0]!.id, 6)).topics[0]!.cover).toBe(6);
+    for (const cover of [12, null, "red", "mixed"]) expect(await call("topics:setCover", topics[0]!.id, cover)).toEqual(not);
   });
 });
 

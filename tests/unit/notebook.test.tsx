@@ -6,7 +6,7 @@ import { Notebook } from "../../src/renderer/src/Notebook";
 import { unsavedNotes } from "../../src/renderer/src/left";
 import { Reading } from "../../src/renderer/src/reading";
 import type { Section } from "../../src/shared/sections";
-import type { ExportAs, ExportWhat, Mine, Note, Question, Turn } from "../../src/shared/types";
+import type { ExportAs, ExportWhat, Mine, Note, Place, Question, Turn } from "../../src/shared/types";
 import { stubApp } from "./helpers/app-stub";
 
 afterEach(() => {
@@ -32,7 +32,8 @@ const words = (of: ParentNode = document) => [...of.querySelectorAll(".words")].
 /** The notebook, being read. */
 function opened(notes: Note[], questions: Question[] = [], sections: Section[] | null = null, large = false) {
   const on = {
-    onAdd: vi.fn(async (_text: string, _about?: Section) => {}),
+    onAdd: vi.fn(async (text: string, at?: Place): Promise<Note> => ({ id: 99, anchor: null, boxes: [], text, ...(at ? { at } : {}), made: "2026-12-18T09:09:00.000Z" })),
+    onSetOut: vi.fn(async (_id: number) => {}),
     onEdit: vi.fn(async (_id: number, _text: string) => {}),
     onRemove: vi.fn(async (_id: number) => {}),
     onReword: vi.fn(async (_id: string, _change: Mine) => {}),
@@ -45,7 +46,7 @@ function opened(notes: Note[], questions: Question[] = [], sections: Section[] |
     onClose: vi.fn(),
     onLarge: vi.fn(),
   };
-  render(<Notebook notes={notes} questions={questions} sections={sections} pages={{}} large={large} {...on} />);
+  render(<Notebook notes={notes} questions={questions} sections={sections} pages={{}} large={large} place={() => null} {...on} />);
   return on;
 }
 /** The notebook, being written in. */
@@ -69,11 +70,14 @@ describe("the notebook", () => {
     for (const name of ["Method", "1 Why eight?", "made first, lies last"]) expect(screen.getByRole("button", { name })).toBeTruthy();
   });
 
-  it("has no place for a note on the document until there is one or it is written in", async () => {
+  it("has no place for a note on the document until there is one", async () => {
     opened([early]);
     expect(screen.queryByText("Document note")).toBeNull();
     await edit();
-    expect(field("Document note").value).toBe("");
+    expect(screen.queryByText("Document note")).toBeNull();
+    cleanup();
+    opened([early, whole]);
+    expect(screen.getByText("Document note")).toBeTruthy();
   });
 
   it("is written in once the reader asks for it, and is read again when they are done, with what they wrote kept", async () => {
@@ -90,7 +94,7 @@ describe("the notebook", () => {
     stubApp();
     render(
       <Reading.Provider value={{ id: "d" }}>
-        <Notebook notes={[early]} questions={[]} onAdd={async () => {}} onEdit={() => Promise.reject(new Error("The disk is full."))} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
+        <Notebook notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={() => Promise.reject(new Error("The disk is full."))} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
       </Reading.Provider>,
     );
     await edit();
@@ -117,7 +121,10 @@ describe("the notebook", () => {
     expect(rows().map((li) => words(li))).toEqual([["Why eight?"], []]);
     expect(within(screen.getByRole("group", { name: "What the notebook shows" })).getByRole("button", { name: "Highlights" }).textContent).toBe("Highlights2");
     await edit();
-    expect(rows().map((li) => field("Your note", li).value)).toEqual(["Why eight?", ""]);
+    // A note there is can be changed; where there is none, nothing waits to be filled in.
+    expect(field("Your note", rows()[0]!).value).toBe("Why eight?");
+    expect(within(rows()[1]!).queryByRole("textbox")).toBeNull();
+    expect(within(rows()[1]!).getByRole("button", { name: "Add a note" })).toBeTruthy();
     // Each passage is edged in its highlight's colour; one made before there were colours is in the first.
     expect(rows().map((li) => li.querySelector<HTMLElement>(".passage")!.dataset["color"])).toEqual(["blue", "rust"]);
   });
@@ -141,22 +148,20 @@ describe("the notebook", () => {
     expect(on.onSection).toHaveBeenCalledExactlyOnceWith(SECTIONS[0]);
   });
 
-  it("has a place to write about each section, and about those with nothing in them when they are asked for", async () => {
+  it("changes what was written at a place in the document, and takes it away when it is emptied", async () => {
     const written: Note = { id: 9, anchor: null, boxes: [], at: { page: 2, y: 0.1 }, text: "How it was done.", made: "2026-12-18T09:04:00.000Z" };
     const on = await setup([late, early, written], [], SECTIONS);
-    const part = (name: string) => screen.getByRole("region", { name });
-    expect(field("About this section", part("Method")).value).toBe("How it was done.");
-    await userEvent.type(field("About this section", part("Method")), " Twice.");
+    const its = () => field("Your note", screen.getByRole("region", { name: "Method" }).querySelector("li.jotted") as HTMLElement);
+    expect(its().value).toBe("How it was done.");
+    await userEvent.type(its(), " Twice.");
     await userEvent.tab();
     expect(on.onEdit).toHaveBeenCalledExactlyOnceWith(9, "How it was done. Twice.");
-    await userEvent.clear(field("About this section", part("Method")));
+    await userEvent.clear(its());
     await userEvent.tab();
     expect(on.onRemove).toHaveBeenCalledExactlyOnceWith(9);
-
-    await userEvent.click(screen.getByRole("button", { name: "Write about another section" }));
-    expect(screen.queryByRole("button", { name: "Write about another section" })).toBeNull();
-    await userEvent.type(field("About this section", part("Results")), "It works.{Escape}");
-    expect(on.onAdd).toHaveBeenCalledExactlyOnceWith("It works.", SECTIONS[1]);
+    // The sections with nothing in them are not laid out to be filled in.
+    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
+    expect(on.onAdd).not.toHaveBeenCalled();
   });
 
   it("has what was asked about an answer under it, and opens the one chosen at its place", async () => {
@@ -273,20 +278,16 @@ describe("the notebook", () => {
 
   it("changes the note on a highlight, and removes a highlight", async () => {
     const on = await setup([late, early]);
+    await userEvent.click(within(rows()[1]!).getByRole("button", { name: "Add a note" }));
     await userEvent.type(within(rows()[1]!).getByRole("textbox"), "Come back to this.{Escape}");
     expect(on.onEdit).toHaveBeenCalledExactlyOnceWith(1, "Come back to this.");
     await userEvent.click(within(rows()[0]!).getByRole("button", { name: "Remove highlight" }));
     expect(on.onRemove).toHaveBeenCalledExactlyOnceWith(2);
   });
 
-  it("keeps a note on the whole document: made when first written, changed after that, gone when emptied", async () => {
-    const on = await setup([early]);
-    await userEvent.type(screen.getByRole("textbox", { name: "Document note" }), "Read for the method.{Escape}");
-    expect(on.onAdd).toHaveBeenCalledExactlyOnceWith("Read for the method.");
-    cleanup();
-
+  it("keeps a note on the whole document: changed while the notebook is edited, gone when emptied", async () => {
     const again = await setup([early, whole]);
-    const field = screen.getByRole("textbox", { name: "Document note" }) as HTMLTextAreaElement;
+    const field = within(document.querySelector(".whole") as HTMLElement).getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement;
     expect(field.value).toBe("Read for the method.");
     await userEvent.type(field, " Twice.{Escape}");
     expect(again.onEdit).toHaveBeenCalledExactlyOnceWith(3, "Read for the method. Twice.");
@@ -326,7 +327,7 @@ describe("the notebook", () => {
     const book = (onEdit: (id: number, text: string) => Promise<void>) =>
       render(
         <Reading.Provider value={{ id: "d" }}>
-          <Notebook notes={[early]} questions={[]} onAdd={async () => {}} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
+          <Notebook notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
         </Reading.Provider>,
       );
     const field = () => screen.getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement;
@@ -348,7 +349,7 @@ describe("the notebook", () => {
   it("keeps what is typed while the words before it are being kept", async () => {
     let done!: () => void;
     const onEdit = vi.fn(async (_id: number, _text: string) => new Promise<void>((r) => (done = r)));
-    const at = (text: string) => <Notebook notes={[{ ...early, text }]} questions={[]} onAdd={async () => {}} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />;
+    const at = (text: string) => <Notebook notes={[{ ...early, text }]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />;
     const view = render(at("Why eight?"));
     await edit();
     const field = () => screen.getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement;

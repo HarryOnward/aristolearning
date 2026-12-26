@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WHISPER_SMALL, bringModel, downloadModel, modelBytes, modelDir, modelReady, type FetchFile, type SpeechModel } from "../../src/core/speech/model";
+import { WHISPER_TURBO, bringModel, downloadModel, modelBytes, modelDir, modelReady, type FetchFile, type SpeechModel } from "../../src/core/speech/model";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const tiny: SpeechModel = {
@@ -94,12 +94,12 @@ describe("the speech model on disk", () => {
 });
 
 describe("the model this app uses", () => {
-  it("is pinned to one revision, with a checksum on each weight file", () => {
-    expect(WHISPER_SMALL.revision).toMatch(/^[0-9a-f]{40}$/);
-    const weights = WHISPER_SMALL.files.filter((f) => f.path.endsWith(".onnx"));
-    expect(weights).toHaveLength(2);
-    for (const f of weights) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(modelBytes(WHISPER_SMALL)).toBe(251_846_613);
+  it("is Whisper large-v3-turbo, pinned to one revision, with the size and a checksum of every file", () => {
+    expect(WHISPER_TURBO.id).toBe("onnx-community/whisper-large-v3-turbo");
+    expect(WHISPER_TURBO.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(WHISPER_TURBO.files.map((f) => f.path).filter((path) => path.endsWith(".onnx"))).toEqual(["onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx"]);
+    for (const f of WHISPER_TURBO.files) expect(f.sha256, f.path).toMatch(/^[0-9a-f]{64}$/);
+    expect(modelBytes(WHISPER_TURBO)).toBe(1_087_527_940);
   });
 });
 

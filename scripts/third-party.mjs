@@ -30,10 +30,31 @@ const visit = (name, from, optional = false) => {
 };
 for (const name of USED) visit(name, process.cwd());
 if (missing.length) throw new Error(`Not installed: ${missing.join(", ")}`);
-// Not a package: the model the app comes with (scripts/models.mjs).
-const apache = found.get(place("@huggingface/transformers", process.cwd())).text;
-if (!/Apache License\s+Version 2\.0/.test(apache)) throw new Error("The text of the Apache licence is not where it was");
-found.set("whisper", { name: "Whisper small (the speech model, by OpenAI, converted by the ONNX community)", licence: "Apache-2.0", source: "https://huggingface.co/onnx-community/whisper-small", text: apache });
+// Not a package: the model the app comes with (scripts/models.mjs). OpenAI gives it under the MIT licence, with this notice
+// (LICENSE in github.com/openai/whisper); the ONNX community, whose conversion it is, names no licence of its own.
+const mit = `MIT License
+
+Copyright (c) 2022 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
+found.set("whisper", { name: "Whisper large-v3-turbo (the speech model, by OpenAI, converted by the ONNX community)", licence: "MIT", source: "https://huggingface.co/onnx-community/whisper-large-v3-turbo", text: mit });
 const all = [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 const unnamed = all.filter((p) => !p.licence && !p.text);
 if (unnamed.length) throw new Error(`No licence found for ${unnamed.map((p) => p.name).join(", ")}`);

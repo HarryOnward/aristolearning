@@ -17,9 +17,10 @@ test("what the reader made of a document is saved as a PDF, or in short as Markd
     // Placed, so that there is a short form of the answer.
     await expect(win.getByRole("button", { name: "Why does answer 1 hold?" })).toBeVisible();
     await win.getByRole("button", { name: /^Notebook/ }).click();
-    await win.getByRole("button", { name: "Edit" }).click();
-    await win.getByRole("textbox", { name: "Document note" }).fill("Read for the layout.");
-    await win.keyboard.press("Escape");
+    await win.getByRole("button", { name: "Add note" }).click();
+    await win.getByRole("textbox", { name: "Your note" }).fill("Read for the layout.");
+    await win.getByRole("button", { name: "Save" }).click();
+    await expect(win.locator(".leaf .jotted .words")).toHaveText("Read for the layout.");
 
     await win.getByRole("button", { name: "Export" }).click();
     await win.getByRole("button", { name: "Save as PDF" }).click();
@@ -31,7 +32,7 @@ test("what the reader made of a document is saved as a PDF, or in short as Markd
     await win.getByRole("button", { name: "Markdown", exact: true }).click();
     await win.getByRole("button", { name: "Save as Markdown" }).click();
     await expect(win.getByText("Saved as “two-pages, summary.md”.")).toBeVisible();
-    expect(await readFile(join(to, "two-pages, summary.md"), "utf8")).toBe("# two-pages\n\n*two-pages.pdf*\n\nRead for the layout.\n\n## Questions, in short\n\n*The answers were written by an AI, except those in your own words. Check them against the text before you rely on them.*\n\n- **What is it?** In short, answer 1.\n");
+    expect(await readFile(join(to, "two-pages, summary.md"), "utf8")).toBe("# two-pages\n\n*two-pages.pdf*\n\n## Questions, in short\n\n*The answers were written by an AI, except those in your own words. Check them against the text before you rely on them.*\n\n- **What is it?** In short, answer 1.\n\n## Your notes\n\nRead for the layout.\n");
     await expect(win.getByRole("button", { name: "Save as Markdown" })).toBeInViewport({ ratio: 1 });
     if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-export.png` });
   } finally {

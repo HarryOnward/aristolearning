@@ -1,4 +1,5 @@
 import { plain } from "../../shared/plain";
+import { bare, lettersOf } from "../../shared/translation";
 import type { Rect } from "./selection";
 
 /** The room kept clear at the edges of the pane. In pixels, as everything here. */
@@ -16,6 +17,8 @@ const WIDE = 500;
 /** In a narrow window: the widest page, and the room beside it, enough for a flag's number. */
 const NARROW_PAGE = 760;
 const TAB = 48;
+/** How far beyond the page's edge an open question reaches where it lies over the page. */
+export const REACH = 36;
 
 /** The space between two flags, and the highest place one may stand. */
 const GAP = 6;
@@ -47,6 +50,15 @@ export interface Arrangement {
 /** How wide what is opened beside the pages is unless the reader has made it otherwise. */
 export const usualSlip = (width: number): number => Math.round(Math.min(SLIP.most, Math.max(SLIP.least, width * SLIP.share)));
 
+/** The column of the translation: a share of the window too, and what the pages beside it always keep. */
+const TRANSLATION = { least: 440, share: 0.29, most: 600 };
+const PANE = 660;
+/** How wide the column of the translation is in a window `width` wide; `chosen` is the width the reader gave it. The pages are arranged in what is left, as in a window that much narrower. */
+export const translationWidth = (width: number, chosen: number | null = null): number => {
+  const wanted = chosen === null ? Math.min(TRANSLATION.most, Math.max(TRANSLATION.least, width * TRANSLATION.share)) : Math.max(CHOSEN.least, Math.min(chosen, CHOSEN.most));
+  return Math.max(CHOSEN.least, Math.min(Math.round(wanted), width - PANE));
+};
+
 /** Where the pages stand in a pane `width` wide, and what is beside them; `chosen` is the width the reader gave to what is opened there, `size` how large they want the page, 1 being as usual, and `print` how much more a page of small print is given. */
 export function arrange(width: number, chosen: number | null = null, size = 1, print = 1): Arrangement {
   const usual = usualSlip(width);
@@ -58,7 +70,10 @@ export function arrange(width: number, chosen: number | null = null, size = 1, p
   if (small || (size > 1 && width - wanted - 2 * GUTTER < CHOSEN.least)) {
     const room = width - GUTTER - TAB;
     const page = Math.max(240, Math.floor(Math.min(small ? Math.min(NARROW_PAGE, room) * size : wanted, room)));
-    return { page, left: Math.max(GUTTER, Math.floor((width - TAB - page) / 2)), shift: 0, slip: Math.min(Math.max(page, Math.min(NARROW_PAGE, room)), SLIP.most), flags: 0, wide: false, full: page >= room, narrow: true };
+    const left = Math.max(GUTTER, Math.floor((width - TAB - page) / 2));
+    // What lies over the page is as wide as the reader made it too, and never reaches out of the window on the other side.
+    const slip = chosen === null ? Math.min(Math.max(page, Math.min(NARROW_PAGE, room)), SLIP.most) : Math.min(Math.round(Math.max(CHOSEN.least, Math.min(chosen, CHOSEN.most))), left + page + REACH - GUTTER);
+    return { page, left, shift: 0, slip, flags: 0, wide: false, full: page >= room, narrow: true };
   }
   const most = width - 2 * GUTTER - (size > 1 ? Math.ceil(wanted) : CHOSEN_PAGE);
   const slip = Math.min(most, chosen === null ? usual : Math.round(Math.max(CHOSEN.least, Math.min(chosen, CHOSEN.most))));
@@ -70,15 +85,18 @@ export function arrange(width: number, chosen: number | null = null, size = 1, p
 
 /**
  * Where an open question that lies over the page stands so that the passage it is about can still be read: below
- * it, or above it when there is more room there. Null when there is not enough on either side. `before` are the
+ * it, where it is looked for, when all of it can be read there (`tall` is its height, where that is known), and
+ * otherwise on the side with more room. Null when there is not enough on either side. `before` are the
  * heights of the flags that stand before it: they can make way no further than the top of the pages (see `settle`). `least` is the height it needs to be read in.
+ * Above its passage, the room given is all there is: one whose height is known stands at the foot of that, on its passage.
  */
-export function clear(seen: { from: number; to: number }, passage: { top: number; bottom: number }, before: readonly number[] = [], least = LEAST): { top: number; room: number } | null {
+export function clear(seen: { from: number; to: number }, passage: { top: number; bottom: number }, before: readonly number[] = [], least = LEAST, tall?: number): { top: number; room: number } | null {
   const below = seen.to - EDGE - (passage.bottom + CLEAR);
   const highest = Math.max(seen.from + EDGE, under(before));
   const above = passage.top - CLEAR - highest;
   if (Math.max(below, above) < least) return null;
-  return below >= above ? { top: passage.bottom + CLEAR, room: below } : { top: highest, room: above };
+  const fits = tall !== undefined && below >= Math.max(tall, least);
+  return below >= above || fits ? { top: passage.bottom + CLEAR, room: below } : { top: highest, room: above };
 }
 
 /** How high something can stand with flags of these heights before it, the first of them at the very top. */
@@ -129,6 +147,36 @@ export const findAll = (runs: readonly Run[], words: string): Rect[][] => {
 };
 
 const match = (...of: [runs: readonly Run[], quote: string, skip: RegExp, as: (c: string) => string]): Rect[] => matchFrom(...of, 0)[0];
+
+/** A page's runs as a translated block is looked for in them: laid end to end, letters and digits alone (see `bare`). */
+export const lettersIn = (runs: readonly Run[]): string => runs.map((r) => bare(r.text)).join("");
+
+/** Each letter of a run that counts there, by where its character begins and ends in the run: one character may stand for several. */
+export function lettersAt(text: string): [from: number, to: number][] {
+  const places: [number, number][] = [];
+  let at = 0;
+  for (const c of text) {
+    for (let n = lettersOf(c).length; n > 0; n--) places.push([at, at + c.length]);
+    at += c.length;
+  }
+  return places;
+}
+
+/** Where the letters from the `start`th up to the `end`th of `lettersIn` lie on the page: one place for each run they stand in. */
+export function rectsBetween(runs: readonly Run[], start: number, end: number): Rect[] {
+  const found: Rect[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const places = lettersAt(run.text);
+    const [from, to] = [Math.max(start - at, 0), Math.min(end - at, places.length)];
+    at += places.length;
+    if (from >= to) continue;
+    const stops = begins(run);
+    const left = stops[places[from]![0]]! * run.rect.width;
+    found.push({ ...run.rect, left: run.rect.left + left, width: stops[places[to - 1]![1]]! * run.rect.width - left });
+  }
+  return found;
+}
 
 /** A run of text and where it lies. A PDF tells only how wide the whole of it is; `letters`, how wide each is by itself, as a share of `em`, where the page says so. */
 export interface Run {

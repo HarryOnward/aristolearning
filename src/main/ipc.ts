@@ -7,10 +7,14 @@ import { exportHtml, exportMarkdown, exportName, type Exported } from "../core/e
 import { PlaceService } from "../core/place";
 import { Readings } from "../core/reading-log";
 import { SuggestService, type Suggesting } from "../core/suggest";
+import { TranslateService } from "../core/translate";
+import { TRANSLATING } from "../shared/api";
+import type { Translating } from "../shared/translation";
 import { isLanguage, language, speak, type Language } from "../shared/i18n";
 import { lettersOf, readerAsksIn } from "../shared/language";
 import { isCover } from "../shared/covers";
 import { TopicService } from "../core/topics";
+import { TidyService } from "../core/tidy";
 import { Importer } from "../core/convert/importer";
 import type { Press } from "../core/convert/press";
 import { Library } from "../core/library";
@@ -18,9 +22,9 @@ import type { SigningIn } from "../core/providers/sign-in";
 import type { Provider } from "../core/providers/types";
 import { loadRecord, locked } from "../core/record";
 import { isModel, loadSettings, saveSettings } from "../core/settings";
-import { bringModel, downloadModel, modelBytes, modelReady, type FetchFile, type SpeechModel } from "../core/speech/model";
-import { termsIn } from "../core/speech/terms";
-import { SAMPLE_RATE, loudest, type Transcriber } from "../core/speech/transcriber";
+import { bringModel, downloadModel, modelBytes, modelDir, modelReady, type FetchFile, type SpeechModel } from "../core/speech/model";
+import { remembered, strangeness, told, wordsIn, type Strange } from "../core/speech/terms";
+import { SAMPLE_RATE, SILENCE, loudest, type Transcriber } from "../core/speech/transcriber";
 import { ASK_UPDATE, MAP_UPDATE, SUGGESTING, SPEECH_PROGRESS, type AppApi, type Channel, type ProviderInfo, type Readiness, type Reply, type SpeechProgress, type SpeechStatus, type Update } from "../shared/api";
 import { asPainting, museumPage } from "../core/convert/painting";
 import { PageLooks } from "../core/looks";
@@ -36,6 +40,7 @@ import type { Section } from "../shared/sections";
 /** The parts of Electron the app's services need, so this file stays free of Electron itself. */
 export interface Host {
   handle(channel: Channel, fn: (...args: unknown[]) => Promise<Reply<unknown>>): void;
+  send(channel: typeof TRANSLATING, made: Translating): void;
   send(channel: typeof ASK_UPDATE, update: AskUpdate): void;
   send(channel: typeof MAP_UPDATE, update: MapUpdate): void;
   send(channel: typeof SUGGESTING, made: Suggesting): void;
@@ -95,14 +100,17 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const MIN_SPEECH = 0.3 * SAMPLE_RATE;
 const MAX_SPEECH = 300 * SAMPLE_RATE;
-/** Below this peak (of 1) a recording is silence. Whisper answers silence with words nobody said, so it is not asked. */
-const SILENCE = 0.01;
 
-function asSpeech(v: unknown): Float32Array {
+function asSound(v: unknown): Float32Array {
   if (!(v instanceof Float32Array)) throw new Error("That recording could not be understood by the app.");
-  if (v.length < MIN_SPEECH) throw new Error("That was too short to hear. Speak a little longer and try again.");
   if (v.length > MAX_SPEECH) throw new Error("That recording is too long. Keep it under five minutes.");
   return v;
+}
+
+function asSpeech(v: unknown): Float32Array {
+  const sound = asSound(v);
+  if (sound.length < MIN_SPEECH) throw new Error("That was too short to hear. Speak a little longer and try again.");
+  return sound;
 }
 
 const unit = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
@@ -177,11 +185,17 @@ function asWords(...v: unknown[]): [string, string, string] {
 }
 
 const NO_COLOUR = "The app does not have that colour.";
-const TOPIC_UNCLEAR = "That topic could not be understood by the app.";
+const TOPIC_UNCLEAR = "That folder could not be understood by the app.";
 const COLLECTION_UNCLEAR = "That collection could not be understood by the app.";
 
+/** How many documents go into a collection at one request. A whole folder can be ticked at one press, so a reader can meet this. */
+const MOST_COLLECTED = 200;
+/** How many documents are moved at one request: more than a library is likely to hold. */
+const MOST_MOVED = 5000;
+
 function asDocIds(v: unknown): string[] {
-  if (!Array.isArray(v) || v.length > 200 || !v.every((id) => typeof id === "string")) throw new Error(COLLECTION_UNCLEAR);
+  if (!Array.isArray(v) || !v.every((id) => typeof id === "string")) throw new Error(COLLECTION_UNCLEAR);
+  if (v.length > MOST_COLLECTED) throw new Error(`No more than ${MOST_COLLECTED} documents go into a collection at once.`);
   return v as string[];
 }
 
@@ -199,8 +213,10 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   let cols: Collections | null = null;
   let ask: AskService | null = null;
   let suggest: SuggestService | null = null;
+  let translate: TranslateService | null = null;
   let map: PlaceService | null = null;
   let explain: ExplainService | null = null;
+  let tidy: TidyService | null = null;
   let topics: TopicService | null = null;
   let readings: Readings | null = null;
   const now = opts.now ?? (() => new Date());
@@ -210,8 +226,10 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     cols = new Collections(lib);
     ask = new AskService(lib, opts.providers, () => new Date(), (id) => looks.of(id));
     suggest = new SuggestService(lib, opts.providers, () => new Date(), (made) => host.send(SUGGESTING, made), () => readerAsksIn(asks, undefined, language()));
+    translate = new TranslateService(lib, opts.providers, () => new Date(), (made) => host.send(TRANSLATING, made));
     map = new PlaceService(lib, opts.providers);
     explain = new ExplainService(lib, opts.providers, () => new Date());
+    tidy = new TidyService(lib, opts.providers);
     topics = new TopicService(lib, opts.providers);
     readings = new Readings(lib, cols);
   };
@@ -243,7 +261,8 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   };
   const stopAll = async () => {
     signing.forEach((s) => s.stop());
-    await Promise.all([ask?.stopAll(), suggest?.stopAll(), map?.stopAll(), explain?.stopAll(), topics?.stopAll()]);
+    tidy?.stopAll();
+    await Promise.all([ask?.stopAll(), suggest?.stopAll(), translate?.stopAll(), map?.stopAll(), explain?.stopAll(), topics?.stopAll()]);
   };
   const settings = await loadSettings(opts.settingsFile);
   let placing = settings.placeQuestions;
@@ -252,17 +271,34 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   for (const p of Object.values(opts.providers)) p.use(models[p.id] ?? null);
   let sorting = settings.sortTopics;
   let chosen = settings.language;
+  let translateTo = settings.translateTo;
   speak(chosen ?? opts.system ?? "en");
   host.speaks?.(language());
   let asks = settings.asks;
-  /** The names and terms of what is being read. They only help recognition, so it goes on without them when they cannot be had. */
+  /** So much of what was asked and answered is looked at for its words: the latest of it. */
+  const SAID = 20_000;
+  /** How well the speech model knows a word, read once from the vocabulary that comes with it. Without one, as before a model is there, every plain word may be one to tell. */
+  let known: Strange | undefined;
+  const strange = async (): Promise<Strange | undefined> =>
+    (known ??= await readFile(join(modelDir(speech.root, speech.model), "tokenizer.json"), "utf8").then(
+      (json) => strangeness((JSON.parse(json) as { model: { vocab: Record<string, number> } }).model.vocab),
+      () => undefined,
+    ));
+  /**
+   * The names and terms of what is being read, after those of what the reader has asked and been answered about it: first what
+   * is before them now, then the rest, the latest first. They only help recognition, so it goes on without them when they cannot be had.
+   */
+  const termsOf = remembered();
   const wordsOf = async (about: unknown): Promise<string[]> => {
-    const { id, collection } = Object(about) as { id?: unknown; collection?: unknown };
+    const { id, collection, said } = Object(about) as { id?: unknown; collection?: unknown; said?: unknown };
     if (!lib || !cols || typeof id !== "string") return [];
     try {
-      const ids = collection === true ? (await cols.view(id)).sources.filter((s) => !s.removed && !s.missing).map((s) => s.id) : [id];
+      const how = await strange();
+      const view = collection === true ? await cols.view(id) : null;
+      const ids = view ? view.sources.filter((s) => !s.removed && !s.missing).map((s) => s.id) : [id];
       const docs = await Promise.all(ids.map((d) => library().text(d)));
-      return termsIn(docs.map((d) => d.title), docs.flatMap((d) => d.pages));
+      const asked = (view ?? (await loadRecord(library().dir(id)))).questions.flatMap((q) => [q.anchor?.quote ?? "", ...q.turns.flatMap((turn) => [turn.question, turn.answer])]);
+      return told(wordsIn([...asked, typeof said === "string" ? said : ""].join("\n").slice(-SAID), how), termsOf(docs.map((d) => d.title), docs.flatMap((d) => d.pages), how));
     } catch {
       return [];
     }
@@ -297,9 +333,16 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   const topicsNow = async (): Promise<TopicsView> => ({ on: sorting, ...(topics ? await topics.view() : { topics: [], left: 0 }) });
   /** Who sorts: the AI that answers. Nothing is sent to it before the reader has allowed that. */
   const sorter = (): string => {
-    if (sorting !== true) throw new Error("Sorting into topics is switched off.");
+    if (sorting !== true) throw new Error("AI sorting is switched off.");
     const ids = Object.keys(opts.providers);
     return answering ?? (ids.length === 1 ? ids[0]! : "");
+  };
+  /** Who translates: the AI that answers the reader's questions. */
+  const translator = (): string => {
+    const ids = Object.keys(opts.providers);
+    const id = answering ?? (ids.length === 1 ? ids[0]! : null);
+    if (!id) throw new Error("No AI has been chosen yet.");
+    return id;
   };
   const collections = (): Collections => {
     if (!cols) throw new Error(NO_LIBRARY);
@@ -385,26 +428,38 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       await theTopics().split(String(id), sorter());
       return topicsNow();
     },
+    "topics:create": async (name) => {
+      if (typeof name !== "string") throw new Error(TOPIC_UNCLEAR);
+      await theTopics().create(name, sorting === true);
+      return topicsNow();
+    },
     "topics:rename": async (id, name) => {
       if (typeof id !== "string" || typeof name !== "string") throw new Error(TOPIC_UNCLEAR);
-      await theTopics().rename(id, name);
+      await theTopics().rename(id, name, sorting === true);
       return topicsNow();
     },
     "topics:merge": async (id, into) => {
       if (typeof id !== "string" || typeof into !== "string") throw new Error(TOPIC_UNCLEAR);
-      await theTopics().merge(id, into);
+      await theTopics().merge(id, into, sorting === true);
       return topicsNow();
     },
-    "topics:move": async (docId, to) => {
-      const under = to as { id?: unknown; name?: unknown } | null;
-      const place = typeof under?.id === "string" ? { id: under.id } : typeof under?.name === "string" ? { name: under.name } : null;
-      if (typeof docId !== "string" || !place) throw new Error(TOPIC_UNCLEAR);
-      await theTopics().move(docId, place);
+    "topics:move": async (docIds, to) => {
+      if (!Array.isArray(docIds) || docIds.length === 0 || docIds.length > MOST_MOVED || !docIds.every((id) => typeof id === "string")) throw new Error(TOPIC_UNCLEAR);
+      // Into a folder there is, into one of a name, or (null) into none.
+      const under = (to !== null && typeof to === "object" ? to : {}) as { id?: unknown; name?: unknown };
+      const place = typeof under.id === "string" ? { id: under.id } : typeof under.name === "string" ? { name: under.name } : null;
+      if (!place && to !== null) throw new Error(TOPIC_UNCLEAR);
+      await theTopics().move(docIds as string[], place, sorting === true);
+      return topicsNow();
+    },
+    "topics:remove": async (id) => {
+      if (typeof id !== "string") throw new Error(TOPIC_UNCLEAR);
+      await theTopics().remove(id);
       return topicsNow();
     },
     "topics:setCover": async (id, cover) => {
       if (typeof id !== "string") throw new Error(TOPIC_UNCLEAR);
-      if (cover !== "mixed" && !isCover(cover)) throw new Error(NO_COLOUR);
+      if (!isCover(cover)) throw new Error(NO_COLOUR);
       await theTopics().setCover(id, cover);
       return topicsNow();
     },
@@ -422,7 +477,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       const lib = library();
       if (typeof id !== "string") throw new Error("That document could not be understood by the app.");
       const dir = await lib.existing(id);
-      await Promise.all([ask?.stop(id), suggest?.stop(id), explaining().hush(id)]);
+      await Promise.all([ask?.stop(id), suggest?.stop(id), translate?.stop(id), explaining().hush(id)]);
       await toTrash("document", dir);
       await looks.forget(id).catch(() => {});
     },
@@ -439,6 +494,11 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     "doc:copyNotebook": async (id, sections) => host.copy(await library().notebook(String(id), asSections(sections))),
     "doc:export": async (id, what, as, sections) => exported(() => loadRecord(library().dir(String(id))), what, as, asSections(sections)),
     "collection:export": async (id, what, as) => exported(() => collections().view(String(id)), what, as),
+    "doc:setOutNote": async (id, noteId, providerId) => {
+      if (!Number.isInteger(noteId) || typeof providerId !== "string") throw new Error(NOTE_UNCLEAR);
+      library();
+      return tidy!.setOut(String(id), noteId as number, providerId);
+    },
     "doc:removeNote": async (id, noteId) => library().removeNote(String(id), Number(noteId)),
     "doc:restoreNote": async (id, noteId) => library().restoreNote(String(id), Number(noteId)),
     "doc:record": async (id) => loadRecord(library().dir(String(id))),
@@ -500,6 +560,24 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       if (typeof docId !== "string" || typeof providerId !== "string") throw new Error("That request could not be understood by the app.");
       return suggest.suggest(docId, providerId, collection === true);
     },
+    "translate:language": async () => translateTo ?? language(),
+    "translate:choose": async (to) => {
+      if (!isLanguage(to)) throw new Error("The app does not know that language.");
+      await saveSettings(opts.settingsFile, { translateTo: to });
+      translateTo = to;
+    },
+    "translate:kept": async (docId, to) => {
+      if (!translate) throw new Error(NO_LIBRARY);
+      if (typeof docId !== "string" || !isLanguage(to)) throw new Error("That request could not be understood by the app.");
+      return translate.kept(docId, to);
+    },
+    "translate:page": async (docId, page, to, how) => {
+      if (!translate) throw new Error(NO_LIBRARY);
+      if (typeof docId !== "string" || !Number.isInteger(page) || !isLanguage(to)) throw new Error("That request could not be understood by the app.");
+      const { ahead, again } = Object(how) as { ahead?: unknown; again?: unknown };
+      return translate.page(docId, page as number, to, translator(), { ahead: ahead === true, again: again === true });
+    },
+    "translate:stop": async (docId) => translate?.stop(String(docId)),
     "explain:tell": async (docId, question, text) => explaining().tell(...asWords(docId, question, text)),
     "explain:listen": async (docId, question, providerId) => explaining().listen(...asWords(docId, question, providerId)),
     "explain:hush": async (docId) => explaining().hush(String(docId)),
@@ -562,7 +640,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       return is;
     },
     "providers:stopSignIn": async (id) => signing.get(theProvider(id).id)?.stop(),
-    "speech:status": async (): Promise<SpeechStatus> => ({ ready: await speechReady(), model: { name: speech.model.name, bytes: modelBytes(speech.model), source: speech.model.source } }),
+    "speech:status": async (): Promise<SpeechStatus> => ({ ready: await speechReady(), keepsUp: speech.engine.keepsUp === true, model: { name: speech.model.name, bytes: modelBytes(speech.model), source: speech.model.source } }),
     "speech:download": async () => {
       // One download at a time; a second request waits for the first.
       downloading ??= (async () => {
@@ -625,11 +703,17 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       if (!savedLast) throw new Error("Nothing has been saved yet.");
       host.show(savedLast);
     },
-    "speech:transcribe": async (samples, about) => {
+    "speech:transcribe": async (samples, about, sofar) => {
+      // Of a recording that is still being made, what there is so far: that it is nothing yet is no fault.
+      if (sofar === true) {
+        const sound = asSound(samples);
+        if (sound.length < MIN_SPEECH || !(await speechReady()) || loudest(sound) < SILENCE) return "";
+        return (await speech.engine.transcribe(sound, await wordsOf(about), true)).trim();
+      }
       const speechSamples = asSpeech(samples);
       if (!(await speechReady())) throw new Error("Download the speech model first.");
       if (loudest(speechSamples) < SILENCE) throw new Error("No speech was heard.");
-      const text = (await speech.engine.transcribe(speechSamples, await wordsOf(about))).trim();
+      const text = (await speech.engine.transcribe(speechSamples, await wordsOf(about), false)).trim();
       if (!text) throw new Error("No speech was heard.");
       return text;
     },
@@ -649,5 +733,5 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
 
 // Keeps the channel table and the interface's API in step: a method added to one and not the other fails to compile.
 type Flat = { [G in keyof AppApi]: { [M in keyof AppApi[G]] : `${G & string}:${M & string}` }[keyof AppApi[G]] }[keyof AppApi];
-type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
+type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "translate:onTranslating" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
 export const _channelsMatchApi: _Check = true;

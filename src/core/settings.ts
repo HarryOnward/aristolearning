@@ -19,6 +19,8 @@ export interface Settings {
   asks: Letters | null;
   /** The language of the interface; null until the reader has chosen. */
   language: Language | null;
+  /** The language translations are made into; null until the reader has chosen one: it is the interface's until then. */
+  translateTo: Language | null;
 }
 
 /** Whether it can be the name of a model. It is put on a program's command line, where nothing that begins with a dash may pass for one. */
@@ -30,11 +32,11 @@ export const loadSettings = (file: string): Promise<Settings> => readWhole(file)
 function settingsIn(text: string): Settings {
   try {
     const v: unknown = JSON.parse(text);
-    const kept = (v && typeof v === "object" ? v : {}) as { libraryRoot?: unknown; placeQuestions?: unknown; provider?: unknown; sortTopics?: unknown; asks?: unknown; language?: unknown; models?: unknown };
+    const kept = (v && typeof v === "object" ? v : {}) as { libraryRoot?: unknown; placeQuestions?: unknown; provider?: unknown; sortTopics?: unknown; asks?: unknown; language?: unknown; models?: unknown; translateTo?: unknown };
     const models = Object.entries(kept.models && typeof kept.models === "object" ? kept.models : {}).filter((m): m is [string, string] => typeof m[1] === "string" && isModel(m[1]));
-    return { libraryRoot: typeof kept.libraryRoot === "string" && kept.libraryRoot ? kept.libraryRoot : null, placeQuestions: kept.placeQuestions !== false, sortTopics: typeof kept.sortTopics === "boolean" ? kept.sortTopics : null, provider: typeof kept.provider === "string" ? kept.provider : null, asks: LETTERS.find((l) => l === kept.asks) ?? null, language: isLanguage(kept.language) ? kept.language : null, models: Object.fromEntries(models) };
+    return { libraryRoot: typeof kept.libraryRoot === "string" && kept.libraryRoot ? kept.libraryRoot : null, placeQuestions: kept.placeQuestions !== false, sortTopics: typeof kept.sortTopics === "boolean" ? kept.sortTopics : null, provider: typeof kept.provider === "string" ? kept.provider : null, asks: LETTERS.find((l) => l === kept.asks) ?? null, language: isLanguage(kept.language) ? kept.language : null, models: Object.fromEntries(models), translateTo: isLanguage(kept.translateTo) ? kept.translateTo : null };
   } catch {
-    return { libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {} };
+    return { libraryRoot: null, placeQuestions: true, sortTopics: null, provider: null, asks: null, language: null, models: {}, translateTo: null };
   }
 }
 

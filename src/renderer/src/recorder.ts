@@ -1,4 +1,5 @@
 import { t } from "../../shared/i18n";
+import { listenTo } from "./ears";
 import { microphoneProblem } from "./microphone";
 import { hold } from "./sound/quiet";
 
@@ -12,8 +13,11 @@ export interface Recording {
 
 const RATE = 16_000;
 
-/** Starts recording from the default microphone. Rejects with a message for the reader when it cannot. */
-export async function startRecording(): Promise<Recording> {
+/**
+ * Starts recording from the default microphone. Rejects with a message for the reader when it cannot.
+ * With `hear`, what is being said is also handed on as it comes, one channel at 16 kHz, for whoever shows it meanwhile.
+ */
+export async function startRecording(hear?: (chunk: Float32Array) => void): Promise<Recording> {
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -21,7 +25,12 @@ export async function startRecording(): Promise<Recording> {
     throw microphoneProblem(e);
   }
   const letGo = hold();
+  let listening: { stop(): void } | null = null;
+  let over = false;
   const release = () => {
+    over = true;
+    listening?.stop();
+    listening = null;
     letGo();
     stream.getTracks().forEach((t) => t.stop());
   };
@@ -35,6 +44,13 @@ export async function startRecording(): Promise<Recording> {
   const pieces: Blob[] = [];
   recorder.addEventListener("dataavailable", (e) => e.data.size > 0 && pieces.push(e.data));
   recorder.start();
+  // The recording neither waits for this nor fails with it: it is kept whole either way.
+  if (hear) {
+    void listenTo(stream, hear).then(
+      (ears) => (over ? ears.stop() : (listening = ears)),
+      () => {},
+    );
+  }
 
   return {
     stop: () =>

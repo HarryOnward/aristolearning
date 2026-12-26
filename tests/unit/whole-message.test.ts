@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildPrompt } from "../../src/core/prompt";
 import type { AskRequest } from "../../src/core/providers/types";
 import { weigh } from "../../src/core/providers/pages-for";
 import { openedMessage, wholeMessage } from "../../src/core/providers/whole-message";
@@ -32,6 +33,13 @@ describe("a message that carries the documents it is about", () => {
     const text = await wholeMessage({ ...base, listening: { title: "T", question: "Q?", said: [] } }, { room: 1000, read });
     expect(text).not.toContain("<file");
     expect(text).toContain("Q?");
+  });
+
+  it("carries no document with a page to be translated: the page is in the message", async () => {
+    const req: AskRequest = { ...base, question: "", language: "French", translating: { title: "T", page: 1, text: "Alpha.", before: "", after: "" } };
+    const text = await wholeMessage(req, { room: 1000, read: files({ "/lib/d/text.txt": page(1, "Alpha.") }) });
+    expect(text).toBe(buildPrompt(req));
+    expect(text).not.toContain("<file");
   });
 
   it("keeps the pages round the passage when the document is too long, and says which they are", async () => {

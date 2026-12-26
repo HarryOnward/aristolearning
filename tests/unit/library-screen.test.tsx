@@ -213,30 +213,121 @@ describe("the library screen", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Third" })));
   });
 
-  it("adds the files dropped on it, and says which could not be added", async () => {
+  it("adds the files dropped anywhere on the window, and says which could not be added", async () => {
     const { app } = stubApp();
     app.library.list.mockResolvedValue([doc({ title: "Third" })]);
     render(<Library onOpen={() => {}} />);
     const main = await screen.findByRole("main");
     const files = [new File(["%PDF"], "paper.pdf"), new File(["x"], "notes.txt")];
-    fireEvent.dragEnter(main, { dataTransfer: { types: ["Files"], files } });
-    screen.getByText("Drop here to add to the library.");
+    // Beside the sheet, not on it: the whole window is where they land.
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ["Files"], files } });
+    const veil = screen.getByText("Drop here");
+    // It lies over the window and takes no room in the sheet: nothing there moves.
+    expect(main.contains(veil)).toBe(false);
     app.library.addDropped.mockResolvedValue({ added: [doc({ id: "new", title: "Paper" })], problems: ['"notes.txt" could not be read.'] });
     app.library.list.mockResolvedValue([doc({ id: "new", title: "Paper" }), doc({ title: "Third" })]);
-    fireEvent.drop(main, { dataTransfer: { types: ["Files"], files } });
+    fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files } });
     expect(app.library.addDropped).toHaveBeenCalledExactlyOnceWith(files);
     await screen.findByRole("button", { name: /^Paper/ });
     expect(screen.getByRole("alert").textContent).toBe('"notes.txt" could not be read.');
-    expect(screen.queryByText("Drop here to add to the library.")).toBeNull();
+    expect(screen.queryByText("Drop here")).toBeNull();
+  });
+
+  it("says where to drop only while files are held over the window", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([doc({ title: "Third" })]);
+    render(<Library onOpen={() => {}} />);
+    const main = await screen.findByRole("main");
+    const dataTransfer = { types: ["Files"], files: [] };
+    // Every element crossed reports its own enter and leave: only the last leave is the window's.
+    fireEvent.dragEnter(document.body, { dataTransfer });
+    fireEvent.dragEnter(main, { dataTransfer });
+    fireEvent.dragLeave(document.body, { dataTransfer });
+    screen.getByText("Drop here");
+    fireEvent.dragLeave(main, { dataTransfer });
+    expect(screen.queryByText("Drop here")).toBeNull();
   });
 
   it("takes no notice of text or links dragged over it", async () => {
     const { app } = stubApp();
     app.library.list.mockResolvedValue([doc({ title: "Third" })]);
     render(<Library onOpen={() => {}} />);
+    await screen.findByRole("main");
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ["text/plain"], files: [] } });
+    expect(screen.queryByText("Drop here")).toBeNull();
+  });
+
+  it("takes no notice of a link or a picture of its own that is dragged within the window", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([doc({ title: "Third" })]);
+    render(<Library onOpen={() => {}} />);
     const main = await screen.findByRole("main");
-    fireEvent.dragEnter(main, { dataTransfer: { types: ["text/plain"], files: [] } });
-    expect(screen.queryByText("Drop here to add to the library.")).toBeNull();
+    // A link of the window's own carries an address, and a picture a file, as what comes from outside does.
+    const dataTransfer = { types: ["text/uri-list", "text/html", "Files"], files: [], getData: () => "https://example.org/a-painting" };
+    fireEvent.dragStart(main, { dataTransfer });
+    fireEvent.dragEnter(document.body, { dataTransfer });
+    expect(screen.queryByText("Drop here")).toBeNull();
+    await act(async () => void fireEvent.drop(document.body, { dataTransfer }));
+    expect(app.library.addLink).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Web address" })).toBeNull();
+    fireEvent.dragEnd(main, { dataTransfer });
+    // What comes from outside after that is taken as before.
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ["Files"], files: [] } });
+    screen.getByText("Drop here");
+  });
+
+  it("stops saying where to drop when what the files first came over was taken away under them", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([doc({ title: "Third" })]);
+    render(<Library onOpen={() => {}} />);
+    const main = await screen.findByRole("main");
+    const dataTransfer = { types: ["Files"], files: [] };
+    const gone = document.body.appendChild(document.createElement("div"));
+    fireEvent.dragEnter(gone, { dataTransfer });
+    screen.getByText("Drop here");
+    // The window hears of the next thing they are over, and never that they left what is gone.
+    gone.remove();
+    fireEvent.dragEnter(main, { dataTransfer });
+    screen.getByText("Drop here");
+    fireEvent.dragLeave(main, { dataTransfer });
+    expect(screen.queryByText("Drop here")).toBeNull();
+  });
+
+  it("stops saying where to drop once the pointer moves over the window: nothing is carried while it does", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([doc({ title: "Third" })]);
+    render(<Library onOpen={() => {}} />);
+    const main = await screen.findByRole("main");
+    const gone = document.body.appendChild(document.createElement("div"));
+    fireEvent.dragEnter(gone, { dataTransfer: { types: ["Files"], files: [] } });
+    screen.getByText("Drop here");
+    // Taken away under the files, it never says that they left.
+    gone.remove();
+    fireEvent.pointerMove(main);
+    expect(screen.queryByText("Drop here")).toBeNull();
+    // Nor is a drag that began in the window, and whose end was never heard of, still held against what comes from outside.
+    const own = main.appendChild(document.createElement("a"));
+    fireEvent.dragStart(own, { dataTransfer: { types: ["text/uri-list"], files: [] } });
+    own.remove();
+    fireEvent.pointerMove(main);
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ["Files"], files: [] } });
+    screen.getByText("Drop here");
+  });
+
+  it("takes nothing dropped while something lies over it", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([doc({ title: "Third" })]);
+    render(
+      <div inert>
+        <Library onOpen={() => {}} />
+      </div>,
+    );
+    await waitFor(() => expect(document.querySelector("main")).toBeTruthy());
+    const files = [new File(["%PDF"], "paper.pdf")];
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ["Files"], files } });
+    expect(screen.queryByText("Drop here")).toBeNull();
+    fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files } });
+    expect(app.library.addDropped).not.toHaveBeenCalled();
   });
 
   it("shows why a broken document cannot be opened, and does not open it", async () => {
@@ -248,7 +339,7 @@ describe("the library screen", () => {
     await userEvent.click(message);
     await userEvent.click(screen.getByText("bad"));
     expect(onOpen).not.toHaveBeenCalled();
-    // It can only be deleted.
+    // It can be deleted (and put in a folder where there is one): its name is not to be changed while its record cannot be read.
     expect(screen.getAllByRole("button", { name: /bad/ }).map((el) => el.textContent)).toEqual(["Delete"]);
   });
 
@@ -306,9 +397,9 @@ describe("the library screen", () => {
     render(<Library onOpen={() => {}} />);
     await screen.findByText("Old");
     const dataTransfer = { types: ["text/uri-list", "text/plain"], files: [], getData: () => "# a note\r\nhttps://example.org/a" };
-    fireEvent.dragEnter(screen.getByRole("main"), { dataTransfer });
-    screen.getByText("Drop here to add to the library.");
-    await act(async () => void fireEvent.drop(screen.getByRole("main"), { dataTransfer }));
+    fireEvent.dragEnter(document.body, { dataTransfer });
+    screen.getByText("Drop here");
+    await act(async () => void fireEvent.drop(document.body, { dataTransfer }));
     expect(app.library.addLink).toHaveBeenCalledExactlyOnceWith("https://example.org/a");
   });
 
@@ -394,6 +485,31 @@ describe("collections on the library screen", () => {
     expect(screen.getByText("Second paper")).toBeTruthy();
   });
 
+  it("puts away a renaming and the question before deleting at a press elsewhere, but no name that was changed", async () => {
+    const { app } = stubApp();
+    app.library.list.mockResolvedValue([a, b]);
+    app.collection.list.mockResolvedValue([col({})]);
+    render(<Library onOpen={() => {}} onOpenCollection={() => {}} />);
+    const elsewhere = () => userEvent.click(screen.getByRole("heading", { level: 1 }));
+    for (const name of ["First paper", "Attention"]) {
+      await userEvent.click(await screen.findByRole("button", { name: `Rename ${name}` }));
+      await elsewhere();
+      expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: `Rename ${name}` }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
+      await elsewhere();
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe(`${name}!`);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(screen.getByRole("button", { name: `Delete ${name}` }));
+      await elsewhere();
+      expect(screen.queryByRole("group", { name: `Delete ${name}` })).toBeNull();
+    }
+    expect(app.doc.rename).not.toHaveBeenCalled();
+    expect(app.collection.rename).not.toHaveBeenCalled();
+    expect(app.doc.remove).not.toHaveBeenCalled();
+    expect(app.collection.remove).not.toHaveBeenCalled();
+  });
+
   it("says before deleting a document that a collection will miss it", async () => {
     const { app } = stubApp();
     app.library.list.mockResolvedValue([a, b]);
@@ -419,57 +535,11 @@ describe("collections on the library screen", () => {
     expect(app.collection.remove).toHaveBeenCalledExactlyOnceWith("c1");
   });
 
-  it("shows no collections heading when there are none, and offers a new one only when there are two documents", async () => {
+  it("shows no collections heading when there are none", async () => {
     const { app } = stubApp();
     app.library.list.mockResolvedValue([a]);
     render(<Library onOpen={() => {}} onOpenCollection={() => {}} />);
     await screen.findByText("First paper");
     expect(screen.queryByRole("list", { name: "Collections" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "New collection" })).toBeNull();
-  });
-
-  it("makes a collection of the documents the reader picks, and opens it", async () => {
-    const { app } = stubApp();
-    app.library.list.mockResolvedValue([a, b, c]);
-    const onOpen = vi.fn();
-    const onOpenCollection = vi.fn();
-    render(<Library onOpen={onOpen} onOpenCollection={onOpenCollection} />);
-    await userEvent.click(await screen.findByRole("button", { name: "New collection" }));
-    expect(screen.getByText("Choose the documents to ask together.")).toBeTruthy();
-    const create = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Third paper" }));
-    expect(create.disabled).toBe(true);
-    await userEvent.click(screen.getByRole("checkbox", { name: "First paper" }));
-    expect(screen.getByText("2 chosen")).toBeTruthy();
-    await userEvent.click(create);
-    // In the order they stand in the library, not the order they were ticked in.
-    expect(app.collection.create).toHaveBeenCalledExactlyOnceWith("", ["a", "c"]);
-    await waitFor(() => expect(onOpenCollection).toHaveBeenCalledExactlyOnceWith("c1"));
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-
-  it("leaves picking without making anything", async () => {
-    const { app } = stubApp();
-    app.library.list.mockResolvedValue([a, b]);
-    render(<Library onOpen={() => {}} onOpenCollection={() => {}} />);
-    await userEvent.click(await screen.findByRole("button", { name: "New collection" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "First paper" }));
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(app.collection.create).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "New collection" })).toBeTruthy();
-  });
-
-  it("says what went wrong when the collection could not be made", async () => {
-    const { app } = stubApp();
-    app.library.list.mockResolvedValue([a, b]);
-    app.collection.create.mockRejectedValue(new Error("disk full"));
-    render(<Library onOpen={() => {}} onOpenCollection={() => {}} />);
-    await userEvent.click(await screen.findByRole("button", { name: "New collection" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "First paper" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Second paper" }));
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("disk full");
   });
 });

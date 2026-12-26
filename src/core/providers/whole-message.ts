@@ -44,7 +44,7 @@ export async function allFits(req: AskRequest, { room, read = (file: string) => 
  */
 export async function wholeMessage(req: AskRequest, { room, read = (file: string) => readFile(file, "utf8") }: { room: number; read?: (file: string) => Promise<string> }): Promise<string> {
   let prompt = buildPrompt(req);
-  if (req.placing || req.listening) return prompt;
+  if (req.placing || req.listening || req.translating) return prompt;
   const files = filesOf(req);
   if (files.length === 0) return prompt;
   const texts = await Promise.all(files.map((f) => read(f.path)));

@@ -1,5 +1,6 @@
 import type { AskEvent } from "../../shared/types";
 import { GROUND, hasPlace } from "../../shared/map";
+import { bare } from "../../shared/translation";
 import type { Level, PointId, Said, Standing } from "../../shared/types";
 import type { AskRequest, PlacingRequest, Provider } from "./types";
 
@@ -40,6 +41,12 @@ function checked({ question, said }: NonNullable<AskRequest["checking"]>): strin
   });
 }
 
+/** The same words: a capital to begin with, and what follows a semicolon on a line of its own. */
+const tidied = ({ note }: NonNullable<AskRequest["tidying"]>) => {
+  const [first = "", ...rest] = note.trim().split(/;\s*/);
+  return [first.slice(0, 1).toUpperCase() + first.slice(1), ...rest.map((r) => `- ${r}`)].join("\n");
+};
+
 const compared = ({ said }: NonNullable<AskRequest["comparing"]>) =>
   JSON.stringify(/because/i.test(said) ? { is: "fits", say: "" } : /opposite/i.test(said) ? { is: "differs", say: "You have it the other way round from the answer." } : { is: "missing", say: "Your words leave out the reason for it." });
 
@@ -52,6 +59,19 @@ function sorted({ topics, documents, splitting }: NonNullable<AskRequest["sortin
     groups.set(name, [...(groups.get(name) ?? []), d.n]);
   }
   return JSON.stringify({ topics: [...groups].map(([name, docs]) => ({ ...(topics.find((t) => t.name === name && splitting === undefined) ? { id: topics.find((t) => t.name === name)!.id } : { name }), documents: docs })) });
+}
+
+const EAST_ASIAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/**
+ * A page "translated", in the form an AI is told to answer in: each line of it that has two letters is a block, with the
+ * language before its words. A page with no Chinese, Japanese or Korean in it is taken to be in English.
+ */
+function translated({ text }: NonNullable<AskRequest["translating"]>, language: string): string[] {
+  if (language === "English" && !EAST_ASIAN.test(text)) return ["@@ same"];
+  return text.split("\n").flatMap((line) => {
+    const words = line.trim().split(/\s+/);
+    return bare(line).length < 2 ? [] : [`@@ p | ${words.slice(0, 8).join(" ")}${words.length > 8 ? ` | ${words.slice(-8).join(" ")}` : ""}\n[${language}] ${line.trim()}\n`];
+  });
 }
 
 /** A provider that needs no AI: it plays `script`, or echoes the question. For tests and for trying the interface. */
@@ -72,8 +92,9 @@ export function createFake(script?: AskEvent[]): Provider {
       const starters = "1. What is this document about?\n2. What is its main claim?\n3. What does the claim rest on?";
       // A collection's documents are each pointed at, the first on its page 1, the next on its page 2, and so on.
       const marks = (req.sources ?? []).map((s, i) => ` [${s.n}, p. ${i + 1}]`).join("");
-      const given = req.sorting ? sorted(req.sorting) : req.listening ? heard(req.listening) : req.checking ? checked(req.checking) : req.comparing ? compared(req.comparing) : null;
-      const events = (given ? [{ type: "text" as const, delta: given }, { type: "done" as const }] : null) ?? (req.placing ? [{ type: "text" as const, delta: placesOf(req.placing) }, { type: "done" as const }] : null) ?? script ?? (req.starters ? [{ type: "text", delta: starters }, { type: "done" }] : null) ?? [{ type: "text", delta: `Fake answer to: ${req.question}${marks}` }, { type: "done" }];
+      const given = req.tidying ? tidied(req.tidying) : req.sorting ? sorted(req.sorting) : req.listening ? heard(req.listening) : req.checking ? checked(req.checking) : req.comparing ? compared(req.comparing) : null;
+      const page = req.translating ? translated(req.translating, req.language ?? "") : null;
+      const events = (page ? [...page.map((delta) => ({ type: "text" as const, delta })), { type: "done" as const }] : null) ?? (given ? [{ type: "text" as const, delta: given }, { type: "done" as const }] : null) ?? (req.placing ? [{ type: "text" as const, delta: placesOf(req.placing) }, { type: "done" as const }] : null) ?? script ?? (req.starters ? [{ type: "text", delta: starters }, { type: "done" }] : null) ?? [{ type: "text", delta: `Fake answer to: ${req.question}${marks}` }, { type: "done" }];
       const done = (async () => {
         for (const e of events) {
           await nextTick();

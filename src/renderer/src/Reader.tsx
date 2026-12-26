@@ -1,14 +1,17 @@
 import { language, said, t } from "../../shared/i18n";
 import { flushSync } from "react-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { HIGHLIGHT_COLORS, isOffered, type HighlightColor } from "../../shared/notes";
 import type { Section } from "../../shared/sections";
 import { useRests } from "./useRests";
 import { idOf, reworded } from "../../shared/map";
-import type { DocRecord, Mine, Note, NoteChange, Place, PointId } from "../../shared/types";
+import type { Box, DocRecord, Mine, Note, NoteChange, Place, PointId } from "../../shared/types";
+import { NO_AI } from "./ChooseHere";
 import { Conversation, OnePage, type Listed } from "./Conversation";
 import { TYPING } from "./Keys";
+import { Translation, type FromPages } from "./Translation";
+import { translationWidth } from "./beside";
 import { Notebook } from "./Notebook";
 import { PdfView, type Asked, type GoTo } from "./PdfView";
 import { Explain, type Passage } from "./Explain";
@@ -24,7 +27,7 @@ import { holdStill } from "./hold-still";
 import { meaningOf } from "./PageTools";
 import { LETTERS, readerAsksIn } from "../../shared/language";
 import { useFit } from "./fit";
-import { leaveNote, leavePlace, openedNow, leaveView, pageLeft, placeLeft, unsavedNotes, viewLeft, type View } from "./left";
+import { leaveNote, leavePlace, leaveTranslation, openedNow, leaveView, pageLeft, placeLeft, translationLeft, unsavedNotes, viewLeft, type View } from "./left";
 import type { Selected } from "./selection";
 import { type Left, useTrail } from "./trail";
 import "./reader.css";
@@ -42,7 +45,12 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const COLOR_KEY = "reading-app.highlight-color";
 /** Where the width the reader gave to what is opened beside the pages is kept. */
 const WIDTH_KEY = "reading-app.beside-width";
-const lastWidth = (): number | null => Number(localStorage.getItem(WIDTH_KEY)) || null;
+/** The same while the pages share the window with the translation: they have less room then, and would give way to a width that was chosen without it. */
+const SHARED_WIDTH_KEY = "reading-app.beside-width.translating";
+/** And the width the reader gave to the column of the translation. */
+const COLUMN_KEY = "reading-app.translation-width";
+const lastWidth = (key = WIDTH_KEY): number | null => Number(localStorage.getItem(key)) || null;
+const keepWidth = (key: string, width: number | null) => (width === null ? localStorage.removeItem(key) : localStorage.setItem(key, String(Math.max(1, Math.round(width)))));
 const lastColor = (): HighlightColor => {
   const kept = localStorage.getItem(COLOR_KEY);
   return isOffered(kept) ? kept : HIGHLIGHT_COLORS[0];
@@ -81,18 +89,21 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
   /** A question is open beside the pages. */
   const [asking, setAsking] = useState(false);
   /** The width the reader gave to what is opened there, null for the usual one, and the width it has. */
-  const [chosen, setChosen] = useState(lastWidth);
+  const [chosen, setChosen] = useState(() => lastWidth());
   const [slip, setSlip] = useState(440);
   const choose = (width: number | null) => {
     setChosen(width);
-    if (width === null) localStorage.removeItem(WIDTH_KEY);
-    else localStorage.setItem(WIDTH_KEY, String(Math.max(1, Math.round(width))));
+    keepWidth(WIDTH_KEY, width);
   };
   const [size, resize] = useTextSize(record);
   /** The pages are as large as there is room for. */
   const [full, setFull] = useState(false);
   /** Raised to begin a question. */
   const [attention, setAttention] = useState(0);
+  /** The words the question begun next starts with: those the reader selected in the translation. */
+  const [opening, setOpening] = useState<string | null>(null);
+  /** Whether the reader last chose to ask from where what is beside the pages could not be seen: in another view, or under the notebook. */
+  const [unseen, setUnseen] = useState(false);
   /** The passages asked about, and the question the reader wants to see, having clicked one of them. */
   const [asked, setAsked] = useState<Asked[]>([]);
   const [questions, setQuestions] = useState<Listed[]>([]);
@@ -111,6 +122,45 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
     openedFrom.current = null;
   };
   useEffect(() => leaveView(id, view), [id, view]);
+  /** The translation is beside the pages of this document: kept with the document it was chosen for, so that another one opened here is never taken to have it. */
+  const [turned, setTurned] = useState(() => ({ id, on: translationLeft(id) }));
+  const wanted = turned.id === id ? turned.on : translationLeft(id);
+  /** How many times they have turned it on or off: the pages go over to their new place each time, and are not simply there. */
+  const [turns, setTurns] = useState(0);
+  const turn = (on: boolean) => {
+    setTurned({ id, on });
+    setTurns((n) => n + 1);
+    leaveTranslation(id, on);
+  };
+  /** It has a column of its own, at the right of the window, in the view of the pages and where they have words to translate. */
+  const translating = wanted && view === "read" && !error && record?.id === id && record.hasText;
+  /** Put away by the button in its own corner, it leaves the keyboard nowhere: that goes back to where it is turned on. */
+  const translator = useRef<HTMLButtonElement>(null);
+  useEffect(() => (translating ? () => regain(() => translator.current) : undefined), [translating]);
+  /** The window's width, the width the reader gave the column, and the one what is opened beside the pages has meanwhile, which starts as the usual one. */
+  const whole = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = whole.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const [column, setColumn] = useState(() => lastWidth(COLUMN_KEY));
+  const [shared, setShared] = useState(() => lastWidth(SHARED_WIDTH_KEY));
+  const columnWidth = translating ? translationWidth(width, column) : 0;
+  /** The passage that is of the block pointed at in the translation, and what the pages tell the translation of the pointer on them. */
+  const [twin, setTwin] = useState<Box[] | null>(null);
+  const sheet = useRef<FromPages | null>(null);
+  // A page is translated only for a reader who has the column before them: turned off, in another view, or with the document left, it is stopped.
+  useEffect(() => {
+    if (!translating) return;
+    return () => void window.app.translate.stop(id).catch(() => {});
+  }, [translating, id]);
   const { conversation, map } = useMap(id);
   /** Raised to begin a question on the map, which has its own place for one. */
   const [mapAsking, setMapAsking] = useState(0);
@@ -228,9 +278,17 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
       return null;
     }
   };
-  const addWritten = async (text: string, about?: Place) => {
+  const addWritten = async (text: string, about?: Place): Promise<Note> => {
     const note = await window.app.doc.addNote(id, { anchor: null, boxes: [], text, ...(about ? { at: { page: about.page, y: about.y } } : {}) });
     setNotes((ns) => [...ns, note]);
+    return note;
+  };
+  /** Has the AI that answers set out what the reader wrote in a note; the note stays as it was when there is nothing to set out. */
+  const setOutNote = async (noteId: number) => {
+    const answers = (await window.app.providers.list()).find((p) => p.chosen);
+    if (!answers) throw new Error(NO_AI);
+    const kept = await window.app.doc.setOutNote(id, noteId, answers.id);
+    if (kept) setNotes((ns) => ns.map((n) => (n.id === noteId ? kept : n)));
   };
   const changeNote = async (noteId: number, change: NoteChange) => {
     const kept = await window.app.doc.editNote(id, noteId, change);
@@ -380,8 +438,10 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
     if (first) jump({ page: first.page, y: first.y });
     else if (note.anchor) jump({ page: note.anchor.page, y: 0 });
   };
-  /** The reader chose to ask: the margin is cleared for it, and a question is begun there. */
-  const ask = () => {
+  /** The reader chose to ask: the margin is cleared for it, and a question is begun there, with words to go on from when it is asked from the translation. */
+  const ask = (from: string | null = null) => {
+    setOpening(from);
+    setUnseen(view !== "read" || notebook);
     setView("read");
     setNotebook(false);
     setAttention((a) => a + 1);
@@ -415,10 +475,10 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
     ask();
   };
 
-  /** What a word means is asked at once, in the language of the reader's last question. */
-  const askMeaning = (s: Selected) => {
+  /** What a word means is asked at once, in the language of the reader's last question: about the passage it stands in, which on the pages is the word itself. */
+  const askMeaning = (s: Selected | null, term = s?.anchor.quote ?? "") => {
     setNotebook(false);
-    const question = meaningOf(s.anchor.quote, readerAsksIn(LETTERS.find((l) => l === localStorage.getItem("reading-app.asks")) ?? null, questions.at(-1)?.text, language()));
+    const question = meaningOf(term, readerAsksIn(LETTERS.find((l) => l === localStorage.getItem("reading-app.asks")) ?? null, questions.at(-1)?.text, language()));
     void conversation.desk.current?.begin(question, s, false).catch((e: unknown) => setProblem(message(e)));
   };
 
@@ -438,7 +498,7 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
 
   return (
     <OnePage.Provider value={record?.pages === 1}>
-    <div className="reader" data-view={view} data-single={record?.pages === 1 || undefined} style={{ "--print": Math.max(1, size) } as CSSProperties}>
+    <div className="reader" ref={whole} data-view={view} data-single={record?.pages === 1 || undefined} data-translating={translating || undefined} style={{ "--print": Math.max(1, size), "--t": `${columnWidth}px` } as CSSProperties}>
       <header className="bar" ref={bar}>
         <button className="back" aria-label={backLabel} onClick={onBack}>
           <Chevron back />
@@ -470,6 +530,11 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
         {record && !error && (
           <>
             <TextSize size={size} full={full} onStep={resize} />
+            {view === "read" && record.hasText && (
+              <button className="quiet" ref={translator} aria-pressed={wanted} onClick={() => turn(!wanted)}>
+                {t("Translate")}
+              </button>
+            )}
             <button
               className="quiet"
               ref={opener}
@@ -507,8 +572,16 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           asked={asked}
           goTo={goTo}
           beside={asking || notebook}
-          chosen={chosen}
-          onChoose={choose}
+          turned={turns}
+          chosen={translating ? shared : chosen}
+          onChoose={
+            translating
+              ? (to) => {
+                  setShared(to);
+                  keepWidth(SHARED_WIDTH_KEY, to);
+                }
+              : choose
+          }
           onArranged={setSlip}
           size={size}
           print={record ? printOf(record) : 1}
@@ -516,13 +589,24 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           color={color}
           onHighlight={highlight}
           onColorNote={(noteId, c) => void changeNote(noteId, { color: c }).catch((e: unknown) => setProblem(message(e)))}
-          onAsk={ask}
-          onMeaning={askMeaning}
+          onAsk={() => ask()}
+          onMeaning={(s) => askMeaning(s)}
           onAskAbout={askAbout}
           onEditNote={editNote}
           onRemoveNote={(noteId) => removeNote(noteId).catch((e: unknown) => setProblem(message(e)))}
           onOpenAsked={openQuestion}
-          onElsewhere={leaveNotebook}
+          twin={(translating && twin) || undefined}
+          onPoint={translating ? (at) => sheet.current?.point(at) : undefined}
+          onPress={translating ? (at) => sheet.current?.press(at) : undefined}
+          onElsewhere={(onAsked) => {
+            // What a press puts away is what was open when it came: a question begun in the moment after it is not what the reader pressed away from.
+            const was = conversation.desk.current?.seen() ?? null;
+            return () => {
+              leaveNotebook();
+              // The question whose passage was clicked has just been opened by that.
+              if (!onAsked) conversation.desk.current?.aside(was);
+            };
+          }}
           onTitleGone={setTitled}
           onPlace={place}
           onRead={view === "read" ? read : undefined}
@@ -531,7 +615,7 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           onDocument={(doc, here, at, reading) => setLaid({ doc, here, at, reading })}
           onHere={setHere}
           onSections={(view === "map" || listing || notebook) && sections === null ? setSections : undefined}
-          margin={(margin) => <Conversation docId={id} margin={margin} selection={selection} onClearSelection={clearSelection} attention={attention} show={show} onAsked={setAsked} onQuestions={setQuestions} {...conversation} onBeside={setAsking} folded={notebook} onUnfold={() => setNotebook(false)} onPage={toPage} />}
+          margin={(margin) => <Conversation docId={id} margin={margin} selection={selection} onClearSelection={clearSelection} attention={attention} opening={opening} unseen={unseen} show={show} onAsked={setAsked} onQuestions={setQuestions} {...conversation} onBeside={setAsking} folded={notebook} onUnfold={() => setNotebook(false)} onPage={toPage} />}
         />
       ) : (
         <p className="waiting">{t("Opening…")}</p>
@@ -582,6 +666,35 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           onAsk={(question, at) => void askOfPassage(question, at).catch((e: unknown) => setProblem(message(e)))}
         />
       )}
+      {translating && (
+        <Translation
+          key={id}
+          docId={id}
+          // Until the pages are laid out it is not known which of them the reader is at: the first is not translated for someone who left off at the ninth.
+          page={laid ? here : null}
+          pages={laid?.doc.numPages ?? record.pages}
+          width={columnWidth}
+          onWidth={(to) => {
+            setColumn(to);
+            keepWidth(COLUMN_KEY, to);
+          }}
+          onClose={() => turn(false)}
+          // Reading on is not going elsewhere: no way back is kept for it.
+          onTurn={(n) => setGoTo({ page: n, y: 0, top: true })}
+          doc={laid?.doc ?? null}
+          fromPages={sheet}
+          onTwin={setTwin}
+          // At once: what is then asked about the passage is stood beside it as it then lies.
+          onShow={setGoTo}
+          // As if the passage it translates had been selected on the page: the question stands beside that.
+          onAsk={(about, quoted) => {
+            window.getSelection()?.removeAllRanges();
+            setSelection(about);
+            ask(quoted);
+          }}
+          onMeaning={askMeaning}
+        />
+      )}
       {record && notebook && (
         <aside className="leaf" id="notebook" data-large={large || undefined} style={{ "--slip": `${slip}px` } as CSSProperties}>
           <Notebook
@@ -591,7 +704,9 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
             pages={Object.fromEntries(questions.map((q) => [q.n, q.page]))}
             onOpenQuestion={goToQuestion}
             onClose={() => closeNotebook.current()}
+            place={() => laid?.reading() ?? null}
             onAdd={addWritten}
+            onSetOut={setOutNote}
             onEdit={editNote}
             onRemove={removeNote}
             onReword={reword}

@@ -228,4 +228,4 @@ export function createCliProvider(ai: CliAi, deps: CliDeps): Provider {
 }
 
 /** What needs nothing but its own words, and is wanted soon. */
-export const isSmall = (req: AskRequest): boolean => Boolean(req.placing || req.listening || req.comparing || req.sorting);
+export const isSmall = (req: AskRequest): boolean => Boolean(req.placing || req.listening || req.comparing || req.sorting || req.tidying);

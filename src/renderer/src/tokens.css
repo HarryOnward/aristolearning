@@ -251,7 +251,8 @@ button:disabled {
 }
 
 .quiet:hover,
-.quiet[aria-expanded="true"] {
+.quiet[aria-expanded="true"],
+.quiet[aria-pressed="true"] {
   background: var(--tint);
 }
 
@@ -422,6 +423,13 @@ button:disabled {
   white-space: nowrap;
   transition: opacity 150ms ease;
   -webkit-app-region: drag;
+}
+
+/* Enough of it to tell which document this is, for as long as the bar has anything of its own left to say shorter:
+   without this the title alone gives way, to nothing, before a word of the bar does (fit.ts shortens until the last
+   thing in the bar fits). */
+.bar:not([data-tight="4"]) h1 {
+  min-width: 56px;
 }
 
 .bar h1[data-away] {

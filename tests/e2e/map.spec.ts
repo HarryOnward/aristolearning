@@ -105,9 +105,9 @@ test("a collection's question map: placed and asked from as a document's is, and
     await win.getByRole("button", { name: "Add file" }).click();
     await expect(win.locator("button.doc")).toHaveCount(n);
   }
-  await win.getByRole("button", { name: "New collection" }).click();
+  await win.getByRole("button", { name: "Select" }).click();
   for (const box of await win.getByRole("checkbox").all()) await box.check();
-  await win.getByRole("button", { name: "Create" }).click();
+  await win.getByRole("button", { name: "Ask these together" }).click();
   await win.getByPlaceholder("Ask these documents").fill("How do they differ?");
   await win.keyboard.press("Enter");
   await expect(win.getByText("One level deeper")).toBeVisible();

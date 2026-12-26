@@ -10,7 +10,7 @@ test.afterEach(async () => {
   await app.close();
 });
 
-test("a collection: made from documents picked in the library, asked as one, each statement leading to its page, kept on disk", async () => {
+test("a collection: made from documents ticked in the library, asked as one, each statement leading to its page, kept on disk", async () => {
   const userData = await tempDir("reading-user-");
   const library = await tempDir("reading-lib-");
   const env = { READING_APP_LIBRARY: library, READING_APP_PICK: resolve("tests/fixtures/two-pages.pdf"), READING_APP_PROVIDER: "fake" };
@@ -20,7 +20,8 @@ test("a collection: made from documents picked in the library, asked as one, eac
   // Two documents; the newer is given a name of its own, so the two can be told apart.
   await win.getByRole("button", { name: "Add file" }).click();
   await expect(win.locator("button.doc")).toHaveCount(1);
-  await expect(win.getByRole("button", { name: "New collection" })).toHaveCount(0);
+  // One document is nothing to ask together.
+  await expect(win.getByRole("button", { name: "Select" })).toHaveCount(0);
   await win.getByRole("button", { name: "Add file" }).click();
   await expect(win.locator("button.doc")).toHaveCount(2);
   await win.locator(".docs .row").first().hover();
@@ -29,15 +30,15 @@ test("a collection: made from documents picked in the library, asked as one, eac
   await win.getByRole("button", { name: "Save" }).click();
   await expect(win.locator("button.doc").first()).toContainText("Second copy");
 
-  // Picked in the library; nothing is made until Create.
-  await win.getByRole("button", { name: "New collection" }).click();
-  const create = win.getByRole("button", { name: "Create" });
-  await expect(create).toBeDisabled();
+  // Ticked in the library; nothing is made until they are asked together.
+  await win.getByRole("button", { name: "Select" }).click();
+  const ask = win.getByRole("button", { name: "Ask these together" });
+  await expect(ask).toBeDisabled();
   await win.getByRole("checkbox", { name: "two-pages" }).check();
-  await expect(create).toBeDisabled();
+  await expect(ask).toBeDisabled();
   await win.getByRole("checkbox", { name: "Second copy" }).check();
   if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-picking.png` });
-  await create.click();
+  await ask.click();
 
   // The collection opens: named after its first document, its documents numbered.
   await expect(win.getByRole("heading", { name: "Second copy and 1 more" })).toBeVisible();
@@ -130,9 +131,9 @@ test("a collection can suggest questions, and be deleted without touching its do
   await expect(win.locator("button.doc")).toHaveCount(1);
   await win.getByRole("button", { name: "Add file" }).click();
   await expect(win.locator("button.doc")).toHaveCount(2);
-  await win.getByRole("button", { name: "New collection" }).click();
+  await win.getByRole("button", { name: "Select" }).click();
   for (const box of await win.getByRole("checkbox").all()) await box.check();
-  await win.getByRole("button", { name: "Create" }).click();
+  await win.getByRole("button", { name: "Ask these together" }).click();
 
   // Suggested when asked for; one that is chosen is asked at that press.
   await win.getByRole("button", { name: "Suggest questions" }).click();

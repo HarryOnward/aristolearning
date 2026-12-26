@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { ASK_UPDATE, MAP_UPDATE, SHOW_KEYS, SUGGESTING, SPEECH_PROGRESS, UPDATE, type AppApi, type Channel, type Reply, type SpeechProgress, type Update } from "../shared/api";
+import { TRANSLATING } from "../shared/api";
+import type { Translating } from "../shared/translation";
 import type { AskUpdate, MapUpdate } from "../shared/types";
 
 async function call<T>(channel: Channel, ...args: unknown[]): Promise<T> {
@@ -35,9 +37,11 @@ const api: AppApi = {
     allow: (on) => call("topics:allow", on),
     sort: (again) => call("topics:sort", again),
     split: (id) => call("topics:split", id),
+    create: (name) => call("topics:create", name),
     rename: (id, name) => call("topics:rename", id, name),
     merge: (id, into) => call("topics:merge", id, into),
-    move: (docId, to) => call("topics:move", docId, to),
+    move: (docIds, to) => call("topics:move", docIds, to),
+    remove: (id) => call("topics:remove", id),
     setCover: (id, cover) => call("topics:setCover", id, cover),
   },
   doc: {
@@ -49,6 +53,7 @@ const api: AppApi = {
     editNote: (id, noteId, change) => call("doc:editNote", id, noteId, change),
     removeNote: (id, noteId) => call("doc:removeNote", id, noteId),
     restoreNote: (id, noteId) => call("doc:restoreNote", id, noteId),
+    setOutNote: (id, noteId, providerId) => call("doc:setOutNote", id, noteId, providerId),
     remove: (id) => call("doc:remove", id),
     looks: (id) => call("doc:looks", id),
     keepLook: (id, page, picture) => call("doc:keepLook", id, page, picture),
@@ -83,6 +88,18 @@ const api: AppApi = {
       const listener = (_event: unknown, update: AskUpdate) => cb(update);
       ipcRenderer.on(ASK_UPDATE, listener);
       return () => void ipcRenderer.removeListener(ASK_UPDATE, listener);
+    },
+  },
+  translate: {
+    language: () => call("translate:language"),
+    choose: (to) => call("translate:choose", to),
+    kept: (docId, language) => call("translate:kept", docId, language),
+    page: (docId, page, language, how) => call("translate:page", docId, page, language, how),
+    stop: (docId) => call("translate:stop", docId),
+    onTranslating: (cb) => {
+      const listener = (_event: unknown, made: Translating) => cb(made);
+      ipcRenderer.on(TRANSLATING, listener);
+      return () => void ipcRenderer.removeListener(TRANSLATING, listener);
     },
   },
   explain: {
@@ -121,7 +138,7 @@ const api: AppApi = {
       return () => void ipcRenderer.removeListener(SPEECH_PROGRESS, listener);
     },
     allowMicrophone: () => call("speech:allowMicrophone"),
-    transcribe: (samples, about) => call("speech:transcribe", samples, about),
+    transcribe: (samples, about, sofar) => call("speech:transcribe", samples, about, sofar),
   },
   pictures: {
     list: () => call("pictures:list"),

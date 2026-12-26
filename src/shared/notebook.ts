@@ -1,5 +1,5 @@
 /** How a document's notebook is put together: what the reader asked, marked and wrote, under the document's own sections. */
-import { closed } from "./answer";
+import { closed, unmarked } from "./answer";
 import { askings, idOf, numbersOf, pointsOf, type Asking, type Point } from "./map";
 import { columnsOf, sectionAt, startOf, type Section } from "./sections";
 import type { Note, Place, Question, Turn } from "./types";
@@ -19,9 +19,7 @@ export type Item = { note: Note } | { entry: Entry };
 /** What there is of one section of the document; with `section` null, before the first of them, or where none are known. */
 export interface Part {
   section: Section | null;
-  /** What the reader wrote of the section itself. */
-  written: Note[];
-  /** Their highlights and their questions, in the order of the text. */
+  /** Their highlights, what they wrote as they read, and their questions, in the order of the text. */
   items: Item[];
 }
 
@@ -80,10 +78,10 @@ export function entriesOf(questions: Question[], { sections = [], all: every = f
 /** The notebook of a document: what the reader wrote of it as a whole, and then its sections, those with nothing in them too. */
 export function notebookOf(questions: Question[], notes: readonly Note[], sections: readonly Section[]): { whole: Note[]; parts: Part[] } {
   const by = new Map(questions.map((q) => [q.n, q]));
-  const parts: Part[] = [null, ...sections].map((section) => ({ section, written: [], items: [] }));
+  const parts: Part[] = [null, ...sections].map((section) => ({ section, items: [] }));
   const column = columnsOf(sections);
   const placed = [
-    ...notes.filter((n) => n.anchor).map((note) => ({ item: { note } as Item, at: markedAt(note) as Spot | null, id: note.id })),
+    ...notes.filter((n) => n.anchor || n.at).map((note) => ({ item: { note } as Item, at: markedAt(note) as Spot | null, id: note.id })),
     ...entriesOf(questions, { sections, all: true }).map((entry, id) => ({ item: { entry } as Item, at: askedAt(by.get(entry.asking.n)!), id })),
   ];
   // What is not known to lie anywhere comes first, with what is about the whole of it.
@@ -93,20 +91,18 @@ export function notebookOf(questions: Question[], notes: readonly Note[], sectio
     return a.page - b.page || column(a) - column(b) || a.y - b.y || (a.x ?? 0) - (b.x ?? 0) || i - j;
   });
   for (const { item, at } of placed) parts[at ? sectionAt(sections, at) + 1 : 0]!.items.push(item);
-  const written = notes.filter((n) => !n.anchor && n.at).sort((a, b) => a.at!.page - b.at!.page || a.at!.y - b.at!.y || a.id - b.id);
-  for (const n of written) parts[sectionAt(sections, n.at!) + 1]!.written.push(n);
   const whole = notes.filter((n) => !n.anchor && !n.at).sort((a, b) => (a.made < b.made ? -1 : a.made > b.made ? 1 : a.id - b.id));
   const [first, ...rest] = parts as [Part, ...Part[]];
-  return { whole, parts: first.items.length + first.written.length > 0 || rest.length === 0 ? parts : rest };
+  return { whole, parts: first.items.length > 0 || rest.length === 0 ? parts : rest };
 }
 
 /** Whether there is anything in it. */
-export const holds = ({ items, written }: Part): boolean => items.length + written.length > 0;
+export const holds = ({ items }: Part): boolean => items.length > 0;
 
 export const LONGEST = 200;
 /** An answer begins with the answer itself: its first sentence, for one that was never put in short. */
 function opening(answer: string): string {
-  const text = answer.replace(/\s+/g, " ").trim();
+  const text = unmarked(answer).replace(/\s+/g, " ").trim();
   const first = /^.{12,}?(?:[.!?](?=\s|$)|[。！？])/u.exec(text)?.[0] ?? text;
   return first.length > LONGEST ? `${first.slice(0, LONGEST).trimEnd()}…` : first;
 }
