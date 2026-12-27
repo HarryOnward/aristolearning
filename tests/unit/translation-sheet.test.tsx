@@ -32,12 +32,16 @@ const pageOf = (n: number, over: Partial<TranslatedPage> = {}): TranslatedPage =
 interface Asked {
   page: number;
   language: Language;
-  how: { ahead?: boolean; again?: boolean } | undefined;
+  how: { again?: boolean } | undefined;
   answer(out: Translated): Promise<void>;
   fail(message: string): Promise<void>;
 }
 
-/** The app, with a reader who translates into `to` and has `kept` some pages already; each page asked for waits to be answered by the test. */
+/**
+ * The app, with a reader who translates into `to` and has `kept` some pages already. The sheet tells it of each page the
+ * reader comes to, kept or not: each such asking waits to be answered by the test. What the app translates before the
+ * reader is there is the app's own business, and comes to the sheet as the test pushes it.
+ */
 function app(to: Language = "zh", kept: Record<number, TranslatedPage> = {}) {
   const stub = stubApp();
   const asked: Asked[] = [];
@@ -49,10 +53,8 @@ function app(to: Language = "zh", kept: Record<number, TranslatedPage> = {}) {
         asked.push({ page, language, how, answer: async (out) => act(async () => resolve(out)), fail: async (message) => act(async () => reject(new Error(message))) });
       }),
   );
-  /** Those asked for because the reader is there, and those asked for before they are. */
-  const wanted = () => asked.filter((a) => !a.how?.ahead);
-  const ahead = () => asked.filter((a) => a.how?.ahead);
-  return { ...stub, asked, wanted, ahead };
+  const wanted = () => asked;
+  return { ...stub, asked, wanted };
 }
 
 const show = (over: Partial<Parameters<typeof Translation>[0]> = {}) => {
@@ -70,17 +72,36 @@ const words = () => sheet().querySelector<HTMLElement>(".words")!;
 const blocks = () => [...sheet().querySelectorAll<HTMLElement>(".blocks > *")];
 const waiting = () => sheet().querySelector(".arriving");
 const label = () => sheet().querySelector("header .page")!.textContent;
+/** How far it says the translating is. */
+const far = () => sheet().querySelector("header .far")!.textContent;
+/** Every alert that comes before the reader from here on, also one that is there only for a moment. */
+const alerts = () => {
+  const seen: string[] = [];
+  const note = (records: MutationRecord[]) =>
+    records.forEach((r) =>
+      r.addedNodes.forEach((n) => {
+        if (n instanceof HTMLElement) [n, ...n.querySelectorAll<HTMLElement>("[role=alert]")].filter((el) => el.matches("[role=alert]")).forEach((el) => seen.push(el.textContent ?? ""));
+      }),
+    );
+  const watch = new MutationObserver(note);
+  watch.observe(document.body, { childList: true, subtree: true });
+  return () => (note(watch.takeRecords()), seen);
+};
 /** Lets what was asked of the app come back, and the sheet take it in. */
 const settle = () => act(async () => {});
 
 describe("the translation's sheet", () => {
-  it("shows a page that is kept without asking for it", async () => {
+  it("shows a page that is kept at once, and tells the app that the reader is at it", async () => {
     const { app: api, wanted } = app("zh", { 3: pageOf(3) });
     show();
     expect(await screen.findByText("第 3 页的一段。")).toBeTruthy();
     expect(label()).toBe("Page 3");
     expect(api.translate.kept).toHaveBeenCalledWith("d", "zh");
-    expect(wanted()).toEqual([]);
+    // The app translates the pages after the one the reader is at: it is told of that one though nothing is wanted of it.
+    expect(wanted().map((a) => [a.page, a.language, a.how?.again ?? false])).toEqual([[3, "zh", false]]);
+    expect(waiting()).toBeNull();
+    await wanted()[0]!.answer({ state: "done", page: pageOf(3) });
+    expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
     expect(waiting()).toBeNull();
     // What is a heading on the page is one here, and the words are marked as being in the language they are in.
     expect(screen.getByRole("heading", { name: "第 3 节" })).toBeTruthy();
@@ -188,18 +209,18 @@ describe("the translation's sheet", () => {
     await act(() => vi.advanceTimersByTimeAsync(399));
     expect(label()).toBe("Page 3");
     expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
-    expect(wanted()).toEqual([]);
+    expect(wanted().map((a) => a.page)).toEqual([3]);
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(label()).toBe("Page 5");
     expect(screen.queryByText("第 3 页的一段。")).toBeNull();
-    expect(wanted().map((a) => a.page)).toEqual([5]);
+    expect(wanted().map((a) => a.page)).toEqual([3, 5]);
     // Back before the moment is over: it stays where it is.
     to(6);
     await act(() => vi.advanceTimersByTimeAsync(200));
     to(5);
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(label()).toBe("Page 5");
-    expect(wanted().map((a) => a.page)).toEqual([5]);
+    expect(wanted().map((a) => a.page)).toEqual([3, 5]);
   });
 
   it("says so where a page has nothing to translate, and where it is in the reader's language already", async () => {
@@ -214,11 +235,12 @@ describe("the translation's sheet", () => {
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(screen.getByText("This page is already in 中文.")).toBeTruthy();
     expect(screen.queryByText("This page has no text to translate.")).toBeNull();
-    // And is not asked for a second time when the reader comes back to it.
+    // And says so at once when the reader comes back to it, with nothing to wait for.
     to(3);
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(screen.getByText("This page has no text to translate.")).toBeTruthy();
-    expect(wanted()).toHaveLength(1);
+    expect(waiting()).toBeNull();
+    expect(wanted().map((a) => a.page)).toEqual([3, 4, 3]);
   });
 
   it("says what went wrong with a page, and asks for it anew when told to try again", async () => {
@@ -280,7 +302,7 @@ describe("the translation's sheet", () => {
     expect(onTurn).toHaveBeenCalledWith(4);
     expect(label()).toBe("Page 4");
     await settle();
-    expect(wanted().map((a) => a.page)).toEqual([4]);
+    expect(wanted().map((a) => a.page)).toEqual([3, 4]);
     // The pages have not come to it yet; when they have, it is where it already was.
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(label()).toBe("Page 4");
@@ -300,11 +322,11 @@ describe("the translation's sheet", () => {
     const { wanted } = app("zh", { 3: pageOf(3) });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Translate this page again" }));
-    expect(wanted()).toHaveLength(1);
-    expect(wanted()[0]).toMatchObject({ page: 3, language: "zh", how: { again: true } });
+    expect(wanted()).toHaveLength(2);
+    expect(wanted()[1]).toMatchObject({ page: 3, language: "zh", how: { again: true } });
     expect(screen.queryByText("第 3 页的一段。")).toBeNull();
     expect(waiting()).toBeTruthy();
-    await wanted()[0]!.answer({ state: "done", page: pageOf(3, { blocks: [{ kind: "text", opens: "", closes: "", text: "新的译文。" }] }) });
+    await wanted()[1]!.answer({ state: "done", page: pageOf(3, { made: "2026-12-27T00:00:00.000Z", blocks: [{ kind: "text", opens: "", closes: "", text: "新的译文。" }] }) });
     expect(screen.getByText("新的译文。")).toBeTruthy();
   });
 
@@ -312,61 +334,143 @@ describe("the translation's sheet", () => {
     const { wanted } = app("zh", { 3: pageOf(3) });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Translate this page again" }));
-    await wanted()[0]!.fail("You have reached your limit for now.");
+    await wanted()[1]!.fail("You have reached your limit for now.");
     expect(screen.getByRole("alert").textContent).toBe("You have reached your limit for now.");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     // Asked for like any page: what is kept of it is still there, and is what comes.
-    expect(wanted()).toHaveLength(2);
-    expect(wanted()[1]!.how?.again).toBeFalsy();
-    await wanted()[1]!.answer({ state: "done", page: pageOf(3) });
+    expect(wanted()).toHaveLength(3);
+    expect(wanted()[2]!.how?.again).toBeFalsy();
+    await wanted()[2]!.answer({ state: "done", page: pageOf(3) });
     expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("has the next page translated before the reader is there, once, and shows what has come of it when they are", async () => {
+  it("shows what has come of a page that was begun before the reader is there, and the page whole once the app says it is", async () => {
     vi.useFakeTimers();
-    const { wanted, ahead, pushTranslating } = app();
+    const { wanted, pushTranslating, pushProgress } = app();
     const { to } = show();
     await settle();
-    expect(ahead()).toEqual([]);
     await wanted()[0]!.answer({ state: "done", page: pageOf(3) });
-    expect(ahead().map((a) => [a.page, a.language])).toEqual([[4, "zh"]]);
+    // The app translates the pages after this one by itself: nothing but the page the reader is at is asked of it.
+    expect(wanted().map((a) => a.page)).toEqual([3]);
+    act(() => pushProgress({ docId: "d", language: "zh", working: [4, 5, 6], ready: 1, pages: 9 }));
     act(() => pushTranslating({ docId: "d", language: "zh", page: 4, blocks: blocksOf(4).slice(0, 1) }));
     expect(screen.queryByRole("heading", { name: "第 4 节" })).toBeNull();
     to(4);
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(screen.getByRole("heading", { name: "第 4 节" })).toBeTruthy();
     expect(waiting()).toBeTruthy();
-    // Done for both who asked: it is kept, and the page after it is asked for in its turn.
-    await ahead()[0]!.answer({ state: "done", page: pageOf(4) });
+    expect(wanted().map((a) => a.page)).toEqual([3, 4]);
+    // Whole for the app is whole here, before the asking has been answered.
+    act(() => pushProgress({ docId: "d", language: "zh", working: [5, 6, 7], ready: 2, pages: 9, made: { page: 4, translated: pageOf(4) } }));
+    expect(screen.getByText("第 4 页的一段。")).toBeTruthy();
+    expect(waiting()).toBeNull();
     await wanted()[1]!.answer({ state: "done", page: pageOf(4) });
     expect(screen.getByText("第 4 页的一段。")).toBeTruthy();
-    expect(ahead().map((a) => a.page)).toEqual([4, 5]);
-    to(3);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    to(4);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(ahead().map((a) => a.page)).toEqual([4, 5]);
-    expect(wanted().map((a) => a.page)).toEqual([3, 4]);
   });
 
-  it("keeps a page that was finished while the reader was elsewhere, and what went wrong with one asked for ahead to itself", async () => {
+  it("has a page that came whole while the reader was elsewhere at once when they come to it, with nothing to wait for", async () => {
     vi.useFakeTimers();
-    const { wanted, ahead } = app("zh", { 4: pageOf(4), 5: pageOf(5) });
+    const { wanted, pushProgress } = app("zh", { 3: pageOf(3) });
+    const { to } = show();
+    await settle();
+    act(() => pushProgress({ docId: "d", language: "zh", working: [6], ready: 3, pages: 9, made: { page: 5, translated: pageOf(5) } }));
+    // Of another language or another document, it is none of this sheet's.
+    act(() => pushProgress({ docId: "d", language: "ja", working: [], ready: 1, pages: 9, made: { page: 6, translated: pageOf(6) } }));
+    act(() => pushProgress({ docId: "e", language: "zh", working: [], ready: 1, pages: 9, made: { page: 6, translated: pageOf(6) } }));
+    to(5);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.getByText("第 5 页的一段。")).toBeTruthy();
+    expect(waiting()).toBeNull();
+    to(6);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.queryByText("第 6 页的一段。")).toBeNull();
+    expect(waiting()).toBeTruthy();
+    expect(wanted().map((a) => a.page)).toEqual([3, 5, 6]);
+  });
+
+  it("shows nothing of what had come of a page that is no longer being translated", async () => {
+    vi.useFakeTimers();
+    const { pushTranslating, pushProgress } = app("zh", { 3: pageOf(3) });
+    const { to } = show();
+    await settle();
+    act(() => pushProgress({ docId: "d", language: "zh", working: [4], ready: 1, pages: 9 }));
+    act(() => pushTranslating({ docId: "d", language: "zh", page: 4, blocks: blocksOf(4).slice(0, 1) }));
+    // It went wrong before the reader came to it: it is asked for anew, and its words are those that then come.
+    act(() => pushProgress({ docId: "d", language: "zh", working: [], ready: 1, pages: 9 }));
+    to(4);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.queryByRole("heading", { name: "第 4 节" })).toBeNull();
+    expect(waiting()).toBeTruthy();
+  });
+
+  it("says in its head how many pages are ready while any is being translated, and nothing once none is", async () => {
+    const { pushProgress } = app("zh", { 3: pageOf(3) });
+    show();
+    await settle();
+    expect(far()).toBe("");
+    act(() => pushProgress({ docId: "d", language: "zh", working: [4, 5, 6, 7], ready: 1, pages: 9 }));
+    expect(far()).toBe("1 of 9 translated");
+    act(() => pushProgress({ docId: "d", language: "zh", working: [8, 9], ready: 7, pages: 9, made: { page: 7, translated: pageOf(7) } }));
+    expect(far()).toBe("7 of 9 translated");
+    // How far another language or another document is, is not this sheet's to say.
+    act(() => pushProgress({ docId: "d", language: "ja", working: [2], ready: 0, pages: 9 }));
+    act(() => pushProgress({ docId: "e", language: "zh", working: [2], ready: 0, pages: 30 }));
+    expect(far()).toBe("7 of 9 translated");
+    act(() => pushProgress({ docId: "d", language: "zh", working: [], ready: 9, pages: 9, made: { page: 9, translated: pageOf(9) } }));
+    expect(far()).toBe("");
+    // It is in the head between the page and the language, which keep their places: it is there whether it says anything or not.
+    expect([...sheet().querySelector("header")!.children].map((el) => el.className)).toEqual(["page", "far", "into", "btn icon close"]);
+  });
+
+  it("goes on waiting for a page the reader has left, and asks anew, saying nothing, for one that went wrong while they were elsewhere", async () => {
+    vi.useFakeTimers();
+    const { wanted } = app("zh", { 4: pageOf(4), 5: pageOf(5) });
     const { to } = show();
     await settle();
     to(4);
     await act(() => vi.advanceTimersByTimeAsync(400));
+    // Page 3 comes whole while the reader is at page 4: it is there when they are back.
     await wanted()[0]!.answer({ state: "done", page: pageOf(3) });
     to(3);
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
-    expect(wanted()).toHaveLength(1);
+    expect(waiting()).toBeNull();
+    to(6);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     to(5);
     await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(ahead().map((a) => a.page)).toEqual([6]);
-    await ahead()[0]!.fail("Claude Code is not available.");
+    const sixth = wanted().find((a) => a.page === 6)!;
+    const said = alerts();
+    await sixth.fail("Claude Code is not available.");
     expect(screen.queryByRole("alert")).toBeNull();
+    to(6);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    // Not for a moment either: what went wrong while they were elsewhere is nothing to tell them of.
+    expect(said()).toEqual([]);
+    expect(waiting()).toBeTruthy();
+    expect(wanted().filter((a) => a.page === 6)).toHaveLength(2);
+    // What goes wrong with it now is theirs to hear.
+    await wanted().at(-1)!.fail("Claude Code is not available.");
+    expect(screen.getByRole("alert").textContent).toBe("Claude Code is not available.");
+  });
+
+  it("says what went wrong with a page only while the reader is at it: back at it later, it is asked for anew and nothing of the earlier failure is said, not for a moment", async () => {
+    vi.useFakeTimers();
+    const { wanted } = app("zh", { 4: pageOf(4) });
+    const { to } = show();
+    await settle();
+    await wanted()[0]!.fail("No translation came back. Try again.");
+    expect(screen.getByRole("alert").textContent).toBe("No translation came back. Try again.");
+    to(4);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.queryByRole("alert")).toBeNull();
+    const said = alerts();
+    to(3);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(said()).toEqual([]);
+    expect(waiting()).toBeTruthy();
+    expect(wanted().map((a) => a.page)).toEqual([3, 4, 3]);
   });
 
   it("takes nothing that went wrong with an asking that gave way for the one made after it", async () => {
@@ -379,7 +483,7 @@ describe("the translation's sheet", () => {
     to(3);
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(wanted().map((a) => a.page)).toEqual([3, 4, 3]);
-    // The first asking for page 3 was stopped by the one for page 4, and says so late.
+    // An asking that was stopped, as the app does at most to make room, says so late: of page 3 the later asking is the one waited for.
     await wanted()[0]!.fail("Stopped.");
     await wanted()[1]!.fail("Stopped.");
     expect(waiting()).toBeTruthy();
@@ -388,7 +492,7 @@ describe("the translation's sheet", () => {
     expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
   });
 
-  it("keeps a page that came whole although its asking had given way", async () => {
+  it("keeps a page that came whole after the reader had left it", async () => {
     vi.useFakeTimers();
     const { wanted } = app();
     const { to } = show();
@@ -400,27 +504,8 @@ describe("the translation's sheet", () => {
     to(3);
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(screen.getByText("第 3 页的一段。")).toBeTruthy();
-    expect(wanted().map((a) => a.page)).toEqual([3, 5]);
-  });
-
-  it("asks for nothing ahead of a page that is in the reader's language already, nor past the last page, and again later for one that had to wait", async () => {
-    vi.useFakeTimers();
-    const { ahead } = app("zh", { 3: pageOf(3, { blocks: [], same: true }), 5: pageOf(5), 7: pageOf(7), 9: pageOf(9) });
-    const { to } = show();
-    await settle();
-    expect(ahead()).toEqual([]);
-    to(9);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(ahead()).toEqual([]);
-    to(5);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(ahead().map((a) => a.page)).toEqual([6]);
-    await ahead()[0]!.answer({ state: "busy" });
-    to(7);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    to(5);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(ahead().map((a) => a.page)).toEqual([6, 8, 6]);
+    expect(waiting()).toBeNull();
+    expect(wanted().map((a) => a.page)).toEqual([3, 5, 3]);
   });
 
   it("offers the languages by their own names, in a menu that closes at a choice, a press elsewhere, Escape and a second press", async () => {

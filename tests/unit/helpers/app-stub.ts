@@ -1,15 +1,16 @@
 import { vi } from "vitest";
 import type { AppApi } from "../../../src/shared/api";
 import type { SpeechProgress } from "../../../src/shared/api";
-import type { Translating } from "../../../src/shared/translation";
+import type { Translating, TranslationProgress } from "../../../src/shared/translation";
 import type { AskUpdate, MapUpdate } from "../../../src/shared/types";
 
-/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface, and `pushTranslating` the blocks there are of a page being translated. */
+/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface, and `pushTranslating` the blocks there are of a page being translated, `pushProgress` how far a document's translating is. */
 export function stubApp() {
   const listeners = new Set<(u: AskUpdate) => void>();
   const maps = new Set<(u: MapUpdate) => void>();
   const downloads = new Set<(p: SpeechProgress) => void>();
   const translating = new Set<(made: Translating) => void>();
+  const progress = new Set<(far: TranslationProgress) => void>();
   const app = {
     keys: { onShow: vi.fn<AppApi["keys"]["onShow"]>(() => () => {}) },
     whole: { scale: vi.fn() },
@@ -84,6 +85,10 @@ export function stubApp() {
       kept: vi.fn<AppApi["translate"]["kept"]>(async () => ({})),
       page: vi.fn<AppApi["translate"]["page"]>(async () => ({ state: "none" })),
       stop: vi.fn<AppApi["translate"]["stop"]>(async () => {}),
+      onProgress: vi.fn<AppApi["translate"]["onProgress"]>((cb) => {
+        progress.add(cb);
+        return () => void progress.delete(cb);
+      }),
       onTranslating: vi.fn<AppApi["translate"]["onTranslating"]>((cb) => {
         translating.add(cb);
         return () => void translating.delete(cb);
@@ -94,6 +99,7 @@ export function stubApp() {
       listen: vi.fn<AppApi["explain"]["listen"]>(async () => null),
       hush: vi.fn<AppApi["explain"]["hush"]>(async () => {}),
       check: vi.fn<AppApi["explain"]["check"]>(async () => [{ is: "clear", title: "The whole of it" }]),
+      checking: vi.fn<AppApi["explain"]["checking"]>(async () => []),
     },
     map: {
       place: vi.fn<AppApi["map"]["place"]>(async () => {}),
@@ -157,5 +163,5 @@ export function stubApp() {
     },
   } satisfies AppApi;
   window.app = app;
-  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)), pushTranslating: (made: Translating) => translating.forEach((l) => l(made)) };
+  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)), pushTranslating: (made: Translating) => translating.forEach((l) => l(made)), pushProgress: (far: TranslationProgress) => progress.forEach((l) => l(far)) };
 }

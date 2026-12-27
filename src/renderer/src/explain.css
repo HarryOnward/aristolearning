@@ -15,6 +15,11 @@
   visibility: hidden;
 }
 
+/* Behind another view it is kept as it was left, and not shown. */
+.reader:not([data-view="explain"]) > .explain {
+  display: none;
+}
+
 .explain h2 {
   font-size: var(--display);
   font-weight: 600;

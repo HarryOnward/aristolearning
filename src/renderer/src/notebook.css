@@ -8,29 +8,97 @@
 .notebook > header {
   display: grid;
   flex: none;
-  grid-template: "name does" / 1fr auto;
+  grid-template: "top" "views" / minmax(0, 1fr);
   align-items: center;
   gap: 10px 12px;
   padding: 12px 12px 12px 24px;
+  container: notebook-head / inline-size;
 }
 
-.notebook > header .name {
+/*
+ * Its name, and what is done with it, in one line. Where the line has no room for all of that, in a narrow sheet or
+ * in a language of longer words, the buttons' words come closer to their edges first; where that is not enough the
+ * name is left out, which the bar's button says too. Close keeps its place.
+ */
+.notebook .top {
+  display: flex;
+  grid-area: top;
+  /* Laid from the right, so that what finds no room is the name: it goes to a second line, and that is not shown. */
+  flex-flow: row-reverse wrap;
+  gap: 12px;
+  align-content: flex-start;
+  align-items: center;
+  height: 34px;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+
+.notebook .top .name {
   margin: 0;
   font-size: var(--lead);
   font-weight: 600;
+  white-space: nowrap;
 }
 
+/* It has what the name leaves of the line, and its buttons stand at the line's end. */
 .notebook .does {
   display: flex;
+  order: -1;
+  flex: 1 1 auto;
   grid-area: does;
   gap: 4px;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
+/*
+ * A button's words stand 14px from its edges where there is room, as the bar's do, and never under 6px: a button
+ * asks for its words and 6px each side, and takes up to 8px more each side of what its line has left. Words for
+ * which the line has no room even so are cut short where they are, and leave the sheet nowhere.
+ */
+.notebook .does .btn:not(.icon),
+.notebook > header .views button {
+  flex: 1 1 auto;
+  max-width: calc-size(max-content, size + 16px);
+  overflow: hidden;
+  padding-inline: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Edit and Done have one place between them. */
+.notebook .either {
+  display: grid;
+}
+
+.notebook .either > * {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+
+.notebook .either > [aria-hidden] {
+  visibility: hidden;
+}
+
+/* The three kinds: as wide as their buttons at their widest (16px more each) where the line has that. */
 .notebook > header .views {
-  grid-column: 1 / -1;
+  grid-area: views;
   justify-self: start;
+  width: calc-size(max-content, size + 48px);
+  max-width: 100%;
   margin: 0;
+}
+
+/*
+ * In the narrowest sheets the kinds have their line to themselves: how many there are of each is not said. It is
+ * said from a line of 320px, where the longest three (the English) have room with three figures each
+ * (notebook.spec.ts holds every language to that).
+ */
+@container notebook-head (width < 320px) {
+  .notebook > header .views .count {
+    display: none;
+  }
 }
 
 .notebook .leaves {

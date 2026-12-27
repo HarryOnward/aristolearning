@@ -30,9 +30,18 @@
 }
 
 .translation .page {
-  margin-right: auto;
   padding-right: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+/* How many pages are ready, while any is being translated. It has the room between the page and the language whether it says anything or not, and gives way first where the column is narrow. */
+.translation .far {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .translation .into {

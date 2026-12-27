@@ -84,7 +84,7 @@ interface Run {
 export class ExplainService {
   /** What the listener is thinking over, by document: the reader going on puts an end to it. */
   private readonly listening = new Map<string, Run>();
-  private readonly checks = new Map<string, { run: Run; done: Promise<Finding[]> }>();
+  private readonly checks = new Map<string, { docId: string; question: string; run: Run; done: Promise<Finding[]> }>();
 
   constructor(
     private readonly lib: Library,
@@ -145,8 +145,13 @@ export class ExplainService {
     if (on) return on.done;
     const run: Run = { stopped: false, stop: () => {} };
     const done = this.compare(docId, question, providerId, run).finally(() => this.checks.delete(key));
-    this.checks.set(key, { run, done });
+    this.checks.set(key, { docId, question, run, done });
     return done;
+  }
+
+  /** The questions of a document that are being checked now. A check goes on when the document is left: whoever opens it again waits for it with `check`. */
+  checking(docId: string): string[] {
+    return [...this.checks.values()].filter((c) => c.docId === docId).map((c) => c.question);
   }
 
   private async compare(docId: string, question: string, providerId: string, run: Run): Promise<Finding[]> {

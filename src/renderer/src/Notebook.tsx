@@ -457,7 +457,27 @@ export function Notebook({
     <Editing.Provider value={editing}>
     <section className="notebook" aria-label={t("Notebook")} data-editing={editing || undefined}>
       <header>
-        <p className="name">{t("Notebook")}</p>
+        <div className="top">
+          <p className="name">{t("Notebook")}</p>
+          <div className="does">
+            <button className="btn primary" disabled={jot !== null} onClick={begin}>
+              {t("Add note")}
+            </button>
+            <button className="btn" onClick={() => (setError(editing ? unkept.current : null), still(() => setEditing((on) => !on)))}>
+              {/* Both words are in it and one is shown: the button is as wide for either, so nothing beside it moves. */}
+              <span className="either">
+                <span aria-hidden={editing || undefined}>{t("Edit")}</span>
+                <span aria-hidden={!editing || undefined}>{t("Done")}</span>
+              </span>
+            </button>
+            <button className="btn icon" aria-label={large ? t("Back beside the page") : t("Enlarge the notebook")} title={large ? t("Back beside the page") : t("Enlarge the notebook")} onClick={() => still(() => onLarge(!large))}>
+              {large ? <Smaller /> : <Larger />}
+            </button>
+            <button className="btn icon close" aria-label={t("Close")} title={large ? t("Close") : t("Close (Esc)")} onClick={onClose}>
+              <Close />
+            </button>
+          </div>
+        </div>
         <Views
           label={t("What the notebook shows")}
           value={view}
@@ -468,20 +488,6 @@ export function Notebook({
           ]}
           onChange={(to) => (localStorage.setItem(VIEW, to), setView(to as View))}
         />
-        <div className="does">
-          <button className="btn primary" disabled={jot !== null} onClick={begin}>
-            {t("Add note")}
-          </button>
-          <button className="btn" onClick={() => (setError(editing ? unkept.current : null), still(() => setEditing((on) => !on)))}>
-            {editing ? t("Done") : t("Edit")}
-          </button>
-          <button className="btn icon" aria-label={large ? t("Back beside the page") : t("Enlarge the notebook")} title={large ? t("Back beside the page") : t("Enlarge the notebook")} onClick={() => still(() => onLarge(!large))}>
-            {large ? <Smaller /> : <Larger />}
-          </button>
-          <button className="btn icon close" aria-label={t("Close")} title={large ? t("Close") : t("Close (Esc)")} onClick={onClose}>
-            <Close />
-          </button>
-        </div>
       </header>
       <div className="leaves" ref={leaves}>
         {writing && (whole.length > 0 || jot === "whole") && (

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Library } from "../../src/core/library";
 import type { AskRequest, Provider } from "../../src/core/providers/types";
-import { TranslateService } from "../../src/core/translate";
+import { PACE, TranslateService } from "../../src/core/translate";
 import type { Language } from "../../src/shared/i18n";
-import type { Translating } from "../../src/shared/translation";
+import type { Translating, TranslationProgress } from "../../src/shared/translation";
 import type { AskEvent } from "../../src/shared/types";
 
 const fx = (name: string) => join(import.meta.dirname, "..", "fixtures", name);
@@ -56,6 +56,7 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
+// A page at a time here: nothing is translated ahead of the reader. That is described further down.
 describe("translating the pages of a document", () => {
   let tmp: string;
   let lib: Library;
@@ -83,7 +84,7 @@ describe("translating the pages of a document", () => {
     await writeFile(join(lib.dir(docId), "pages.json"), JSON.stringify(PAGES));
     m = manual();
     told = [];
-    service = new TranslateService(lib, { manual: m.provider }, now, (made) => told.push(made));
+    service = new TranslateService(lib, { manual: m.provider }, now, (made) => told.push(made), () => {}, { ...PACE, ahead: 0 });
   });
   afterEach(() => rm(tmp, { recursive: true, force: true }));
 
@@ -189,52 +190,48 @@ describe("translating the pages of a document", () => {
   });
 
   it("asks once for a page that is asked for twice, and gives both the same", async () => {
-    const ahead = service.page(docId, 2, "zh", "manual", { ahead: true });
-    const reader = service.page(docId, 2, "zh", "manual");
+    const first = service.page(docId, 2, "zh", "manual");
+    const second = service.page(docId, 2, "zh", "manual");
     await asked(1);
     const later = service.page(docId, 2, "zh", "manual");
     await settle();
     m.asks[0]!.emit(ONE);
     m.asks[0]!.emit(DONE);
-    const out = await ahead;
+    const out = await first;
     expect(out).toMatchObject({ state: "done", page: { blocks: [TITLE] } });
-    expect([await reader, await later]).toEqual([out, out]);
+    expect([await second, await later]).toEqual([out, out]);
     expect(m.asks).toHaveLength(1);
   });
 
-  it("stops the page it is on for the page the reader has come to, and keeps nothing of the first", async () => {
-    const first = service.page(docId, 1, "zh", "manual").then(() => "done", (e: Error) => e.message);
+  it("goes on with the page it is on when the reader comes to another, and keeps both", async () => {
+    const first = service.page(docId, 1, "zh", "manual");
     await asked(1);
     m.asks[0]!.emit(ONE);
     const second = service.page(docId, 2, "zh", "manual");
-    expect(await first).toBe("Stopped.");
-    expect(m.asks[0]!.stopped).toBe(true);
     await asked(2);
-    // Whatever still arrives of the first is neither shown nor kept.
-    const shown = told.length;
-    m.asks[0]!.late(text("@@ p | The first page says\n第一页\n"));
-    m.asks[0]!.late(DONE);
-    expect(told).toHaveLength(shown);
+    expect(m.asks[0]!.stopped).toBe(false);
     expect(m.asks[1]!.req.translating!.page).toBe(2);
+    // What still arrives of the first is told like before, for when the reader is back at it.
+    m.asks[0]!.emit(text("@@ p | The first page says\n第一页\n"));
+    expect(told.at(-1)).toMatchObject({ page: 1, blocks: [TITLE, { text: "第一页" }] });
     m.asks[1]!.emit(text("@@ p | a sentence that the second page takes up | then goes on to say rather more.\n第二页\n"));
     m.asks[1]!.emit(DONE);
     expect(await second).toMatchObject({ state: "done", page: { blocks: [{ text: "第二页" }] } });
-    expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["2"]);
-    expect(told.at(-1)).toMatchObject({ page: 2 });
+    m.asks[0]!.emit(DONE);
+    expect(await first).toMatchObject({ state: "done", page: { blocks: [TITLE, { text: "第一页" }] } });
+    expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["1", "2"]);
   });
 
-  it("does not stop the page it is on for one that is only wanted ahead, nor for one that is kept", async () => {
+  it("leaves the page it is on alone when the reader comes to one that is kept", async () => {
     await translate(1);
-    const second = service.page(docId, 2, "zh", "manual", { ahead: true });
+    const second = service.page(docId, 2, "zh", "manual");
     await asked(2);
-    expect(await service.page(docId, 3, "zh", "manual", { ahead: true })).toEqual({ state: "busy" });
     expect(await service.page(docId, 1, "zh", "manual")).toMatchObject({ state: "done", page: { blocks: [TITLE] } });
     await settle();
     expect([m.asks.length, m.asks[1]!.stopped]).toEqual([2, false]);
     m.asks[1]!.emit(ONE);
     m.asks[1]!.emit(DONE);
     expect(await second).toMatchObject({ state: "done" });
-    expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["1", "2"]);
   });
 
   it("translates a kept page again when told to, and what was kept of it stays until the new one is whole", async () => {
@@ -316,8 +313,7 @@ describe("translating the pages of a document", () => {
     const waiting = new TranslateService(lib, { manual: slow.provider }, now);
     const run = waiting.page(docId, 1, "zh", "manual").then(() => "done", (e: Error) => e.message);
     await settle();
-    // By now it is the page being translated, and is waiting to hear whether the AI can be used.
-    expect(await waiting.page(docId, 2, "zh", "manual", { ahead: true })).toEqual({ state: "busy" });
+    // By now it is a page being translated, and is waiting to hear whether the AI can be used.
     const stopped = waiting.stop(docId);
     open();
     await stopped;
@@ -330,7 +326,7 @@ describe("translating the pages of a document", () => {
     const other = (await lib.add(fx("two-pages.pdf"), new Date(2026, 11, 25, 9, 31, 0))).id;
     await writeFile(join(lib.dir(other), "pages.json"), JSON.stringify(PAGES));
     const runs = [service.page(docId, 1, "zh", "manual"), service.page(other, 1, "zh", "manual")].map((r) => r.then(() => "done", (e: Error) => e.message));
-    // Two documents are translated side by side: each has its one page.
+    // Two documents are translated side by side.
     await asked(2);
     await service.stopAll();
     expect(await Promise.all(runs)).toEqual(["Stopped.", "Stopped."]);
@@ -390,5 +386,318 @@ describe("translating the pages of a document", () => {
     await expect(service.page(docId, 1, "zh", "manual", { again: true })).rejects.toThrow();
     await settle();
     expect(m.asks).toHaveLength(0);
+  });
+});
+
+/** Sixteen pages; the seventh has nothing on it to translate. */
+const LONG = Array.from({ length: 16 }, (_, i) => (i === 6 ? "p. 7" : `Page ${String(i + 1)} of the long document says enough to be worth translating.`));
+const block = (page: number) => text(`@@ p | Page ${String(page)} of the long document | worth translating.\n第 ${String(page)} 页\n`);
+
+describe("translating ahead of the reader", () => {
+  let tmp: string;
+  let lib: Library;
+  let docId: string;
+  let m: ReturnType<typeof manual>;
+  let told: Translating[];
+  let said: TranslationProgress[];
+  let service: TranslateService;
+  const asked = (n: number) => vi.waitFor(() => expect(m.asks).toHaveLength(n));
+  /** The pages the AI was asked for, in that order. */
+  const pages = () => m.asks.map((a) => a.req.translating!.page);
+  const inOrder = () => pages().sort((a, b) => a - b);
+  /** The last asking of the AI for a page, once there is one. */
+  const ask = async (page: number) => vi.waitFor(() => {
+    const found = [...m.asks].reverse().find((a) => a.req.translating!.page === page);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  /** A page comes to its end: translated, unless something else arrives. */
+  const end = async (page: number, ...arrives: AskEvent[]) => {
+    const { emit } = await ask(page);
+    for (const e of arrives.length > 0 ? arrives : [block(page), DONE]) emit(e);
+  };
+  /** The pages that are being translated, as the service last said. */
+  const working = () => said.at(-1)?.working ?? [];
+  /** Lets every page that is being translated come to its end, and those begun after them, until none is. */
+  const drain = async () => {
+    for (let on = working(); on.length > 0; on = working()) {
+      for (const page of on) await end(page);
+      await vi.waitFor(() => expect(working().some((page) => on.includes(page))).toBe(false));
+    }
+  };
+  /** The reader comes to a page. How that ends is looked at by whoever wants to know. */
+  const come = (page: number, language: Language = "zh") => {
+    const run = service.page(docId, page, language, "manual");
+    run.catch(() => {});
+    return run;
+  };
+  /** Another document of as many pages, which the reader goes over to. */
+  const another = async () => {
+    const id = (await lib.add(fx("two-pages.pdf"), new Date(2026, 11, 27, 9, 45, 0))).id;
+    await writeFile(join(lib.dir(id), "pages.json"), JSON.stringify(LONG));
+    return id;
+  };
+  /** The pages of one document the AI was asked for. */
+  const of = (id: string) => m.asks.filter((a) => a.req.cwd === lib.dir(id)).map((a) => a.req.translating!.page).sort((a, b) => a - b);
+  /** The asking of the AI for a page of one document, once there is one. */
+  const one = (id: string, page: number) => vi.waitFor(() => {
+    const found = m.asks.find((a) => a.req.cwd === lib.dir(id) && a.req.translating!.page === page);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  /** The reader comes to a page, and its first words arrive: from there on pages are translated ahead of them. Gives how it ends. */
+  const read = async (page: number) => {
+    const before = m.asks.length;
+    const ended = come(page).then(() => "done", (e: Error) => e.message);
+    await asked(before + 1);
+    m.asks[before]!.emit(block(page));
+    return { ended };
+  };
+
+  beforeEach(async () => {
+    tmp = await mkdtemp(join(tmpdir(), "translate-"));
+    lib = new Library(tmp);
+    docId = (await lib.add(fx("two-pages.pdf"), new Date(2026, 11, 27, 9, 30, 0))).id;
+    await writeFile(join(lib.dir(docId), "pages.json"), JSON.stringify(LONG));
+    m = manual();
+    told = [];
+    said = [];
+    service = new TranslateService(lib, { manual: m.provider }, now, (made) => told.push(made), (far) => said.push(far));
+  });
+  afterEach(async () => {
+    await service.stopAll();
+    await rm(tmp, { recursive: true, force: true });
+  });
+
+  it("begins nothing ahead until the page the reader is at has shown its first words, then keeps four pages going at once", async () => {
+    void come(1);
+    await asked(1);
+    await settle();
+    expect(pages()).toEqual([1]);
+    m.asks[0]!.emit(block(1));
+    await asked(4);
+    await settle();
+    expect(inOrder()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("begins the next page as each one ends, as far as ten pages beyond the reader's, and passes over a page with nothing on it", async () => {
+    await read(1);
+    await asked(4);
+    // They end in any order; each makes room for the next that is not translated yet.
+    for (const [ends, begins] of [[3, 5], [1, 6], [2, 8], [4, 9], [5, 10], [6, 11]] as const) {
+      await end(ends, ...(ends === 1 ? [DONE] : []));
+      await vi.waitFor(() => expect(pages()).toContain(begins));
+    }
+    await drain();
+    await settle();
+    // Page 7 has nothing on it, and page 12 is more than ten beyond the first.
+    expect(inOrder()).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["1", "2", "3", "4", "5", "6", "8", "9", "10", "11"]);
+    expect((await service.kept(docId, "zh"))[11]).toMatchObject({ blocks: [{ text: "第 11 页" }] });
+  });
+
+  it("goes on ahead from where the reader is when they read on, and asks once for a page that was begun before they came to it", async () => {
+    await read(5);
+    await asked(4);
+    expect(inOrder()).toEqual([5, 6, 8, 9]);
+    (await ask(8)).emit(block(8));
+    const shown = told.length;
+    const eighth = come(8);
+    await settle();
+    // Nothing more is asked for it, and what there is of it is told at once.
+    expect(inOrder()).toEqual([5, 6, 8, 9]);
+    expect(told.slice(shown)).toEqual([{ docId, language: "zh", page: 8, blocks: [{ kind: "text", opens: "Page 8 of the long document", closes: "worth translating.", text: "第 8 页" }] }]);
+    (await ask(8)).emit(DONE);
+    expect(await eighth).toMatchObject({ state: "done", page: { blocks: [{ text: "第 8 页" }] } });
+    await drain();
+    // Ten beyond page 8 would be page 18: it is translated to its last page.
+    expect(inOrder()).toEqual([5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  });
+
+  it("begins a page the reader comes to at once though four are being translated, and nothing ahead of it until fewer than four are", async () => {
+    await read(1);
+    await asked(4);
+    await read(14);
+    await settle();
+    expect(inOrder()).toEqual([1, 2, 3, 4, 14]);
+    expect(m.asks.map((a) => a.stopped)).toEqual([false, false, false, false, false]);
+    await end(2);
+    await vi.waitFor(() => expect(working()).toEqual([1, 3, 4, 14]));
+    await settle();
+    expect(inOrder()).toEqual([1, 2, 3, 4, 14]);
+    await end(3);
+    await asked(6);
+    expect(inOrder()).toEqual([1, 2, 3, 4, 14, 15]);
+  });
+
+  it("translates ahead of the reader only in the document they came to last, and keeps four going over all documents: what was begun in the one they left is finished and kept, and nothing more is begun there", async () => {
+    await read(1);
+    await asked(4);
+    const other = await another();
+    expect(other).not.toBe(docId);
+    service.page(other, 1, "zh", "manual").catch(() => {});
+    // The page they have come to is begun at once. Its first words begin nothing ahead of it: four pages of the document they left are still going.
+    (await one(other, 1)).emit(block(1));
+    await settle();
+    expect([of(docId), of(other)]).toEqual([[1, 2, 3, 4], [1]]);
+    // As those end, it is in the document the reader is in that the next page is begun.
+    for (const page of [2, 3]) for (const e of [block(page), DONE]) (await one(docId, page)).emit(e);
+    await vi.waitFor(() => expect(of(other)).toEqual([1, 2]));
+    (await one(docId, 1)).emit(DONE);
+    for (const e of [block(4), DONE]) (await one(docId, 4)).emit(e);
+    await vi.waitFor(() => expect(of(other)).toEqual([1, 2, 3, 4]));
+    await settle();
+    // Of the document that was left, all that was begun is kept, none of it was stopped, and no further page was begun.
+    await vi.waitFor(async () => expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["1", "2", "3", "4"]));
+    expect(of(docId)).toEqual([1, 2, 3, 4]);
+    expect(m.asks.some((a) => a.stopped)).toBe(false);
+    expect(m.asks).toHaveLength(8);
+  });
+
+  it("goes on ahead in a document again when the reader comes back to it", async () => {
+    await read(1);
+    await asked(4);
+    const other = await another();
+    service.page(other, 1, "zh", "manual").catch(() => {});
+    await one(other, 1);
+    for (const page of [1, 2, 3, 4]) for (const e of page === 1 ? [DONE] : [block(page), DONE]) (await one(docId, page)).emit(e);
+    await vi.waitFor(async () => expect(Object.keys(await service.kept(docId, "zh"))).toEqual(["1", "2", "3", "4"]));
+    await settle();
+    // The other document's first page has shown no words yet: nothing is begun ahead in either.
+    expect([of(docId), of(other)]).toEqual([[1, 2, 3, 4], [1]]);
+    void come(4);
+    await vi.waitFor(() => expect(of(docId)).toEqual([1, 2, 3, 4, 5, 6, 8]));
+    expect(of(other)).toEqual([1]);
+  });
+
+  it("never has more than six pages translated at once, over all documents: for the page the reader comes to, the one begun last gives way", async () => {
+    await read(1);
+    await asked(4);
+    const other = await another();
+    const runs: Promise<string>[] = [];
+    for (const page of [1, 9, 12]) {
+      runs.push(service.page(other, page, "zh", "manual").then(() => "done", (e: Error) => e.message));
+      await one(other, page);
+    }
+    await vi.waitFor(() => expect(m.asks.filter((a) => a.stopped).map((a) => [a.req.cwd === lib.dir(other), a.req.translating!.page])).toEqual([[true, 9]]));
+    expect(await runs[1]).toBe("Stopped.");
+    expect(m.asks.filter((a) => !a.stopped)).toHaveLength(6);
+  });
+
+  it("never has more than six pages of a document translated at once: for the page the reader comes to, the one begun last gives way", async () => {
+    await read(1);
+    await asked(4);
+    const runs: Promise<string>[] = [];
+    for (const page of [14, 15, 16]) {
+      runs.push(come(page).then(() => "done", (e: Error) => e.message));
+      await vi.waitFor(() => expect(pages()).toContain(page));
+    }
+    expect(inOrder()).toEqual([1, 2, 3, 4, 14, 15, 16]);
+    // Of page 15 the least is lost: it was begun last.
+    expect(await runs[1]).toBe("Stopped.");
+    expect(m.asks.filter((a) => a.stopped).map((a) => a.req.translating!.page)).toEqual([15]);
+    expect(working()).toEqual([1, 2, 3, 4, 14, 16]);
+    await drain();
+    expect([await runs[0], await runs[2]]).toEqual(["done", "done"]);
+  });
+
+  it("keeps to itself what goes wrong ahead of the reader, and begins nothing more ahead until a page they wait for arrives", async () => {
+    await read(1);
+    await asked(4);
+    await end(3, { type: "failed", message: "You have reached your limit for now." });
+    // Those that were under way then come to their end, the reader's own among them: that shows nothing of how the AI is now.
+    for (const page of [1, 2, 4]) await end(page, ...(page === 1 ? [DONE] : []));
+    await vi.waitFor(() => expect(working()).toEqual([]));
+    await settle();
+    expect(inOrder()).toEqual([1, 2, 3, 4]);
+    // Nor does a page that is kept.
+    expect(await come(2)).toMatchObject({ state: "done" });
+    await settle();
+    expect(inOrder()).toEqual([1, 2, 3, 4]);
+    // The page that went wrong is asked for when the reader comes to it, and from its first words on it goes on ahead.
+    await read(3);
+    await asked(8);
+    expect(inOrder()).toEqual([1, 2, 3, 3, 4, 5, 6, 8]);
+  });
+
+  it("tells a reader who comes to a page that went wrong ahead of them what went wrong then", async () => {
+    await read(1);
+    await asked(4);
+    await end(3, { type: "failed", message: "You have reached your limit for now." });
+    await vi.waitFor(() => expect(working()).toEqual([1, 2, 4]));
+    const third = service.page(docId, 3, "zh", "manual");
+    await asked(5);
+    m.asks[4]!.emit({ type: "failed", message: "You have reached your limit for now." });
+    await expect(third).rejects.toThrow("You have reached your limit for now.");
+  });
+
+  it("does not go on ahead from a page that is in the reader's language already", async () => {
+    const first = come(1);
+    await asked(1);
+    m.asks[0]!.emit(text("@@ same"));
+    m.asks[0]!.emit(DONE);
+    expect(await first).toMatchObject({ state: "done", page: { same: true } });
+    await settle();
+    expect(pages()).toEqual([1]);
+    // Nor when they come back to it. From a page that is translated it does.
+    await come(1);
+    await settle();
+    expect(pages()).toEqual([1]);
+    await read(2);
+    await asked(5);
+    expect(inOrder()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("goes on ahead at once from a page that is kept, and from one with nothing on it", async () => {
+    await read(1);
+    await drain();
+    expect(inOrder()).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    // Page 2 is kept: ten beyond it is page 12, begun without anything being waited for.
+    expect(await come(2)).toMatchObject({ state: "done" });
+    await asked(11);
+    expect(pages().at(-1)).toBe(12);
+    // Page 7 has nothing on it: the pages after it go on, four at once with page 12 under way.
+    expect(await come(7)).toEqual({ state: "none" });
+    await asked(14);
+    expect(inOrder().slice(-4)).toEqual([12, 13, 14, 15]);
+  });
+
+  it("stops the pages of one language when the reader asks for another", async () => {
+    const { ended: zh } = await read(1);
+    await asked(4);
+    void come(1, "fr");
+    expect(await zh).toBe("Stopped.");
+    await asked(5);
+    expect(m.asks.map((a) => [a.req.language, a.stopped])).toEqual([["Simplified Chinese", true], ["Simplified Chinese", true], ["Simplified Chinese", true], ["Simplified Chinese", true], ["French", false]]);
+    expect(await service.kept(docId, "zh")).toEqual({});
+  });
+
+  it("stops all of a document's pages when told to, keeps none of them, and begins none after", async () => {
+    const { ended: first } = await read(1);
+    await asked(4);
+    await service.stop(docId);
+    expect(await first).toBe("Stopped.");
+    expect(m.asks.map((a) => a.stopped)).toEqual([true, true, true, true]);
+    for (const a of m.asks) a.late(DONE);
+    await settle();
+    expect(m.asks).toHaveLength(4);
+    expect(await service.kept(docId, "zh")).toEqual({});
+    expect(working()).toEqual([]);
+  });
+
+  it("says how far it is whenever a page is begun or ends: the pages being translated, and how many are ready of how many", async () => {
+    void come(1);
+    await asked(1);
+    // The page with nothing on it is ready as it is.
+    expect(said.at(-1)).toEqual({ docId, language: "zh", working: [1], ready: 1, pages: 16 });
+    m.asks[0]!.emit(block(1));
+    await asked(4);
+    expect(said.at(-1)).toEqual({ docId, language: "zh", working: [1, 2, 3, 4], ready: 1, pages: 16 });
+    await end(2);
+    await vi.waitFor(() => expect(working()).toEqual([1, 3, 4, 5]));
+    const made = said.find((far) => far.made);
+    expect(made).toMatchObject({ docId, language: "zh", ready: 2, pages: 16, made: { page: 2, translated: { blocks: [{ text: "第 2 页" }], ...MADE } } });
+    await drain();
+    expect(said.at(-1)).toEqual(expect.objectContaining({ working: [], ready: 11, pages: 16 }));
   });
 });

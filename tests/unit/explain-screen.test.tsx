@@ -196,6 +196,28 @@ describe("explaining a document in one's own words", () => {
     await waitFor(() => expect(question()).toBe("You explained one of the two core ideas."));
   });
 
+  it("waits again for a check that was going on when the document was opened, as if the reader had not left, and shows what came of it", async () => {
+    let found!: (findings: Finding[]) => void;
+    const { app } = await open({ starters, explained: [{ question: CORE[0]!, goes: [go("It is a trail.")] }] }, (app) => {
+      app.explain.checking.mockResolvedValue([CORE[0]!]);
+      app.explain.check.mockImplementation(() => new Promise<Finding[]>((yes) => (found = yes)));
+    });
+    await waitFor(() => expect(question()).toBe("Comparing your words with the document…"));
+    expect(screen.getByRole("region", { name: "What you said" }).textContent).toBe(`${CORE[0]}It is a trail.`);
+    // It is the check that is going on which is waited for: the reader is not offered to go on with what is being compared.
+    expect(app.explain.check.mock.calls).toEqual([["d", CORE[0], "fake"]]);
+    expect(screen.queryByRole("button", { name: "Go on where you stopped" })).toBeNull();
+    await act(async () => found([{ is: "clear", title: "What a trail is" }]));
+    expect(question()).toBe("You explained one of the two core ideas.");
+  });
+
+  it("asks for no check when none was going on as the document was opened", async () => {
+    const { app } = await open({ starters, explained: [{ question: CORE[0]!, goes: [go("It is a trail.")] }] });
+    expect(app.explain.checking).toHaveBeenCalledWith("d");
+    expect(app.explain.check).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Go on where you stopped" })).toBeTruthy();
+  });
+
   it("keeps half-typed words when the reader goes back to the pages, and offers to go on from there", async () => {
     const { app, view } = await open({ starters });
     await press("Type");

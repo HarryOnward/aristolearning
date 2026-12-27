@@ -125,6 +125,7 @@ export const KO: Words = {
     "Translate into {0}, change": "{0}(으)로 번역, 변경",
     "Next page": "다음 페이지",
     "Translate this page again": "이 페이지 다시 번역",
+    "{0} of {1} translated": "{1}쪽 중 {0}쪽 번역됨",
     "Translating…": "번역 중…",
     "This page has no text to translate.": "이 페이지에는 번역할 텍스트가 없습니다.",
     "This page is already in {0}.": "이 페이지는 이미 {0}입니다.",

@@ -30,8 +30,21 @@ export interface Translating {
   page: number;
   blocks: TranslatedBlock[];
 }
-/** How asking for a page ended: with the page; with nothing, for a page that has no text to translate; or not begun, another page being under way. */
-export type Translated = { state: "done"; page: TranslatedPage } | { state: "none" } | { state: "busy" };
+/** How asking for a page ended: with the page; or with nothing, for a page that has no text to translate. */
+export type Translated = { state: "done"; page: TranslatedPage } | { state: "none" };
+/** How far the translating of a document into a language has got. Told whenever a page is begun or ends, and when the reader comes to a page. */
+export interface TranslationProgress {
+  docId: string;
+  language: Language;
+  /** The pages being translated now, by their numbers. */
+  working: number[];
+  /** How many of its pages are ready: translated, or with nothing on them to translate. */
+  ready: number;
+  /** How many pages it has. */
+  pages: number;
+  /** The page that has just been translated whole, when it is told for that. */
+  made?: { page: number; translated: TranslatedPage };
+}
 
 /** Each language by its English name, as an AI is told it. */
 export const NAMED: Readonly<Record<Language, string>> = { en: "English", zh: "Simplified Chinese", es: "Spanish", fr: "French", de: "German", pt: "Brazilian Portuguese", ja: "Japanese", ko: "Korean" };

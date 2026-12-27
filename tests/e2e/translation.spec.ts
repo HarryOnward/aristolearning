@@ -51,6 +51,8 @@ const keptIn = async (library: string, language: string): Promise<string[]> => {
   return Promise.all(files.map((f) => readFile(join(library, f), "utf8")));
 };
 const pagesOf = (file: string | undefined): Record<string, { blocks: { text: string }[] }> => (file ? (JSON.parse(file) as { pages: Record<string, { blocks: { text: string }[] }> }).pages : {});
+/** The essay's pages, by their numbers as a file of kept pages names them. */
+const ALL = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 /** The pages are brought to the top of one, as by a reader who scrolls there. */
 const scrollTo = (win: Page, page: number) => win.locator(`[data-page="${page}"]`).evaluate((el) => el.scrollIntoView({ block: "start" }));
 /** The size of its print, and how far apart its lines are. */
@@ -131,8 +133,10 @@ test("the page being read arrives in the reader's language, and is there at once
   await shot(first.win, "page-1-1920");
   await first.size(1280);
 
-  // Kept beside the document, and with it the page after, which was translated before the reader came to it.
-  await expect.poll(async () => Object.keys(pagesOf((await keptIn(first.library, "zh"))[0]))).toEqual(["1", "2"]);
+  // Kept beside the document, and with it the pages after, which were translated before the reader came to them: all nine, the last being within ten of the first.
+  await expect.poll(async () => Object.keys(pagesOf((await keptIn(first.library, "zh"))[0]))).toEqual(ALL);
+  // Once none is being translated any more the column no longer says how far it is.
+  await expect(sheet.locator("header .far")).toHaveText("");
   const kept = (await keptIn(first.library, "zh"))[0]!;
   expect(pagesOf(kept)["1"]!.blocks).toHaveLength(count);
   await first.app.close();
@@ -498,16 +502,18 @@ test("words selected in the translation are asked about as the passage they tran
   await app.close();
 });
 
-test("a page left while it arrives is stopped and not kept, whether the reader closes the column, reads on or chooses another language", async () => {
-  // An AI that is slow: a program in place of `claude` that gives three blocks of a page and waits to be told to go on.
+/** An AI that is slow: a program in place of `claude` that gives three blocks of a page and waits to be told to go on. */
+async function slow() {
   const notes = await tempDir("reading-stand-in-");
-  const { app, win, library } = await open({ env: { READING_APP_CLAUDE: resolve("tests/e2e/stand-in-translator.mjs"), STAND_IN_DIR: notes } });
+  const opened = await open({ env: { READING_APP_CLAUDE: resolve("tests/e2e/stand-in-translator.mjs"), STAND_IN_DIR: notes } });
   const problems: string[] = [];
-  win.on("pageerror", (e) => problems.push(e.message));
-  /** What the program was asked for and how each asking ended, in order. */
-  const said = async () => (await readFile(join(notes, "notes"), "utf8").catch(() => "")).split("\n").filter(Boolean).map((l) => Object.entries(JSON.parse(l) as Record<string, string | number>).flat().join(" "));
-  const translate = win.getByRole("button", { name: "Translate", exact: true });
-  const sheet = win.locator("aside.translation");
+  opened.win.on("pageerror", (e) => problems.push(e.message));
+  /** What the program was asked for and how each asking ended: in order, or with a word only the lines that begin with it, sorted (pages asked for together begin in any order). */
+  const said = async (only?: "began" | "stopped" | "done") => {
+    const lines = (await readFile(join(notes, "notes"), "utf8").catch(() => "")).split("\n").filter(Boolean).map((l) => Object.entries(JSON.parse(l) as Record<string, string | number>).flat().join(" "));
+    return only ? lines.filter((l) => l.startsWith(only)).sort() : lines;
+  };
+  const sheet = opened.win.locator("aside.translation");
   const blocks = sheet.locator(".blocks > *");
   /** The three blocks that came before the program waited are of that page in that language, and no line of the form shows, though every marker came cut in two. */
   const three = async (of: string) => {
@@ -515,43 +521,98 @@ test("a page left while it arrives is stopped and not kept, whether the reader c
     for (const text of await blocks.allInnerTexts()) expect(text).toMatch(new RegExp(`^\\[${of}\\] `));
     expect(await sheet.locator(".words").innerText()).not.toContain("@@");
   };
-  const ZH = "language Simplified Chinese";
+  return { ...opened, problems, said, sheet, blocks, three, translate: opened.win.getByRole("button", { name: "Translate", exact: true }), go: () => writeFile(join(notes, "go"), "") };
+}
+const ZH = "language Simplified Chinese";
 
+test("pages that are arriving go on when the reader reads on, closes the column or looks at another view: none is stopped, each is asked for once, and all are kept", async () => {
+  const { app, win, library, problems, said, sheet, blocks, three, translate, go } = await slow();
   await translate.click();
   await three("Simplified Chinese, page 1");
-  // The column is closed while the page arrives: the program is stopped, and nothing is asked for while it is closed.
-  await translate.click();
-  await expect(sheet).toHaveCount(0);
-  await expect.poll(said).toEqual([`began 1 ${ZH}`, `stopped 1 ${ZH}`]);
-  await win.waitForTimeout(700);
-  expect(await said()).toHaveLength(2);
-  // Opened again, the page is asked for anew.
-  await translate.click();
-  await three("Simplified Chinese, page 1");
+  // With the first words of the page being read, the three pages after it are begun: four at once.
+  await expect.poll(() => said("began")).toEqual([1, 2, 3, 4].map((n) => `began ${n} ${ZH}`));
 
-  // The reader reads on to the second page: the first is stopped, and none of its blocks is shown with the second.
+  // The reader reads on to the second page: what there is of it is before them, with none of the first page's blocks.
   await scrollTo(win, 2);
   await expect(sheet.locator("header .page")).toHaveText("Page 2");
-  await expect.poll(said).toEqual([`began 1 ${ZH}`, `stopped 1 ${ZH}`, `began 1 ${ZH}`, `stopped 1 ${ZH}`, `began 2 ${ZH}`]);
   await three("Simplified Chinese, page 2");
+  // Back at the first, that one is as they left it.
+  await scrollTo(win, 1);
+  await expect(sheet.locator("header .page")).toHaveText("Page 1");
+  await three("Simplified Chinese, page 1");
 
-  // Another language is chosen while it arrives: it is stopped too, and the page is asked for in that language.
+  // The column is closed, and the reader looks at the map of their questions.
+  await translate.click();
+  await expect(sheet).toHaveCount(0);
+  await win.getByRole("button", { name: "Question map" }).click();
+  await win.waitForTimeout(700);
+  expect(await said()).toHaveLength(4);
+
+  // Let go on while they are there, the pages come whole and are kept, and so do the ones after them.
+  await go();
+  await expect.poll(async () => Object.keys(pagesOf((await keptIn(library, "zh"))[0])), { timeout: 20_000 }).toEqual(ALL);
+  expect(await said("stopped")).toEqual([]);
+  expect(await said("began")).toEqual(ALL.map((n) => `began ${n} ${ZH}`));
+
+  // Back at the pages, the column has the page whole at once.
+  await win.getByRole("button", { name: "Read", exact: true }).click();
+  await translate.click();
+  await expect(sheet.getByRole("button", { name: "Next page" })).toBeVisible();
+  expect(await blocks.count()).toBeGreaterThan(3);
+  for (const text of await blocks.allInnerTexts()) expect(text).toMatch(/^\[Simplified Chinese, page 1\] /);
+  await expect(sheet.locator(".arriving")).toHaveCount(0);
+  await win.waitForTimeout(400);
+  expect(await said("began")).toHaveLength(9);
+  expect(problems).toEqual([]);
+  await app.close();
+});
+
+test("another language chosen while pages arrive stops them: they are asked for in that language, and kept under neither name until they are whole in it", async () => {
+  const { app, library, problems, said, sheet, blocks, three, translate, go } = await slow();
+  await translate.click();
+  await three("Simplified Chinese, page 1");
+  await expect.poll(() => said("began")).toHaveLength(4);
+
   await sheet.getByRole("button", { name: "Translate into 中文, change" }).click();
   await sheet.getByRole("menu").getByRole("menuitemradio", { name: "Español" }).click();
-  await expect.poll(async () => (await said()).slice(5)).toEqual([`stopped 2 ${ZH}`, "began 2 language Spanish"]);
-  await three("Spanish, page 2");
-  // Nothing of any page that was stopped has been kept.
+  await expect.poll(() => said("stopped")).toEqual([1, 2, 3, 4].map((n) => `stopped ${n} ${ZH}`));
+  await three("Spanish, page 1");
+  await expect.poll(async () => (await said("began")).filter((l) => l.endsWith("Spanish"))).toEqual([1, 2, 3, 4].map((n) => `began ${n} language Spanish`));
   expect((await keptIn(library, "zh")).flatMap((f) => Object.keys(pagesOf(f)))).toEqual([]);
   expect((await keptIn(library, "es")).flatMap((f) => Object.keys(pagesOf(f)))).toEqual([]);
 
-  // Let go on, the page comes whole and is kept under the language it was made in, and the one after it is made ahead.
-  await writeFile(join(notes, "go"), "");
+  await go();
   await expect(sheet.getByRole("button", { name: "Next page" })).toBeVisible({ timeout: 20_000 });
   expect(await blocks.count()).toBeGreaterThan(3);
-  for (const text of await blocks.allInnerTexts()) expect(text).toMatch(/^\[Spanish, page 2\] /);
-  await expect.poll(async () => (await said()).slice(7)).toEqual(["done 2 language Spanish", "began 3 language Spanish", "done 3 language Spanish"]);
-  await expect.poll(async () => Object.keys(pagesOf((await keptIn(library, "es"))[0]))).toEqual(["2", "3"]);
+  for (const text of await blocks.allInnerTexts()) expect(text).toMatch(/^\[Spanish, page 1\] /);
+  await expect.poll(async () => Object.keys(pagesOf((await keptIn(library, "es"))[0])), { timeout: 20_000 }).toEqual(ALL);
   expect((await keptIn(library, "zh")).flatMap((f) => Object.keys(pagesOf(f)))).toEqual([]);
+  expect(problems).toEqual([]);
+  await app.close();
+});
+
+test("while pages are being translated the column says in its head how many are ready, and nothing in it moves when that comes and goes", async () => {
+  const { app, win, problems, sheet, three, translate, go } = await slow();
+  await translate.click();
+  const far = sheet.locator("header .far");
+  /** Where the head's other things and the words are, from the sheet's own corner: the sheet itself comes its last pixels from the right. */
+  const places = () =>
+    win.evaluate<number[]>(
+      "(() => { const o = document.querySelector('aside.translation').getBoundingClientRect(); return ['.translation > header .page', '.translation > header .into', '.translation > header .close', '.translation .words'].flatMap((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.height].map((n) => Math.round(n * 100) / 100); }); })()",
+    );
+  await three("Simplified Chinese, page 1");
+  await expect(far).toHaveText("0 of 9 translated");
+  const while_ = await places();
+  await shot(win, "far");
+
+  await go();
+  // It counts up as the pages come whole, and is gone when none is being translated any more.
+  await expect(far).toHaveText(/^[1-8] of 9 translated$/, { timeout: 20_000 });
+  await expect(far).toHaveText("", { timeout: 20_000 });
+  await expect(sheet.getByRole("button", { name: "Next page" })).toBeVisible();
+  expect(await places()).toEqual(while_);
+  // It is not read out with every page: what a reader who cannot see the column hears is that the page is being translated, and then the page.
+  await expect(far).not.toHaveAttribute("role", /.*/);
   expect(problems).toEqual([]);
   await app.close();
 });
@@ -593,7 +654,7 @@ test("the language is the interface's until another is chosen in the column, and
   await expect(sheet.locator(".blocks > *").first()).toHaveText(/^\[Spanish\] /, { timeout: 15_000 });
   await expect(sheet.locator(".blocks")).toHaveAttribute("lang", "es");
   expect(await print(sheet.locator(".blocks > *").first())).toEqual([16, 25.6]);
-  await expect.poll(async () => Object.keys(pagesOf((await keptIn(first.library, "es"))[0]))).toEqual(["1", "2"]);
+  await expect.poll(async () => Object.keys(pagesOf((await keptIn(first.library, "es"))[0]))).toEqual(ALL);
   for (const page of Object.values(pagesOf((await keptIn(first.library, "es"))[0]))) for (const block of page.blocks) expect(block.text).toMatch(/^\[Spanish\] /);
   for (const page of Object.values(pagesOf((await keptIn(first.library, "zh"))[0]))) for (const block of page.blocks) expect(block.text).toMatch(/^\[Simplified Chinese\] /);
 

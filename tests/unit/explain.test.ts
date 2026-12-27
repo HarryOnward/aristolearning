@@ -196,6 +196,20 @@ describe("ExplainService", () => {
     expect(md).toContain(`## In your own words\n\n### ${Q}\n\nThere are two pages.\n\n- Missing: No reason. Why.\n\n**Explained again**\n\nTwo, one for each letter.`);
   });
 
+  it("says which questions of a document are being checked, for as long as they are", async () => {
+    const m = manual();
+    const s = new ExplainService(lib, { manual: m.provider }, now);
+    expect(s.checking(id)).toEqual([]);
+    await s.tell(id, Q, "There are two pages.");
+    const checked = s.check(id, Q, "manual");
+    expect(s.checking(id)).toEqual([Q]);
+    expect(s.checking("another-document")).toEqual([]);
+    await m.came(1);
+    m.reply(0, gap);
+    await checked;
+    expect(s.checking(id)).toEqual([]);
+  });
+
   it("words that come while a check is on are a new go: what is being checked stays what it was", async () => {
     const m = manual();
     const s = new ExplainService(lib, { manual: m.provider }, now);

@@ -24,6 +24,8 @@ interface ExplainProps {
   onRead: (at: Passage) => void;
   /** Asks a question that came out of a check, about the passage where the answer is found when that is known. */
   onAsk: (question: string, at: Passage | null) => void;
+  /** Another view is before the reader. This one is kept behind it: what it waits for goes on, and they find it as they left it. */
+  away?: boolean;
 }
 
 /** The questions being explained one after another, and the one it is at. */
@@ -49,7 +51,7 @@ const current = (e: Explained | undefined): Go | null => {
  * Where the reader explains the document, its pages closed, a question about its core at a time. A listener who has not
  * read it asks when a reason is missing. Afterwards their words stand beside the document's, with what to go back to.
  */
-export function Explain({ docId, onRead, onAsk }: ExplainProps) {
+export function Explain({ docId, onRead, onAsk, away = false }: ExplainProps) {
   const transcribe = useTranscribe();
   const [hasText, setHasText] = useState<boolean | null>(null);
   const [core, setCore] = useState<string[] | null>(null);
@@ -114,7 +116,12 @@ export function Explain({ docId, onRead, onAsk }: ExplainProps) {
         if (!live.current) return;
         const answers = providers.find((p) => p.chosen);
         setProviderId(answers?.id ?? null);
-        if (!answers) setError(NO_AI);
+        if (!answers) {
+          setError(NO_AI);
+          return;
+        }
+        // A check that was going on when the document was left has gone on: it is waited for again, as if the reader had stayed.
+        for (const q of await window.app.explain.checking(docId)) if (live.current) void check(q, answers.id);
       } catch (e) {
         if (live.current) setError(message(e));
       }
@@ -143,13 +150,14 @@ export function Explain({ docId, onRead, onAsk }: ExplainProps) {
     if (asked && now && go) keep({ ...now, goes: [...now.goes.slice(0, -1), { ...go, said: [...go.said, { by: "listener", text: asked }] }] });
     return asked;
   };
-  const check = async (q: string) => {
-    if (!providerId) return;
+  /** Has a question's last go compared with the document, and waits for what comes of it. `by`: the AI, where this screen has not been told yet which one answers. */
+  const check = async (q: string, by: string | null = providerId) => {
+    if (!by) return;
     const at = (kept.current[q]?.goes.length ?? 0) - 1;
-    setChecking((c) => [...c, q]);
+    setChecking((c) => (c.includes(q) ? c : [...c, q]));
     setFailed(({ [q]: _gone, ...rest }) => rest);
     try {
-      const findings = await window.app.explain.check(docId, q, providerId);
+      const findings = await window.app.explain.check(docId, q, by);
       const now = kept.current[q]!;
       keep({ ...now, goes: now.goes.map((g, i) => (i === at ? { ...g, findings } : g)) });
     } catch (e) {
@@ -174,8 +182,8 @@ export function Explain({ docId, onRead, onAsk }: ExplainProps) {
 
   const typing = question !== null && hearing === null;
   useEffect(() => {
-    if (typing) box.current?.focus();
-  }, [typing, question]);
+    if (typing && !away) box.current?.focus();
+  }, [typing, question, away]);
   const attend = (q: string): Telling =>
     new Telling({
       transcribe,
@@ -217,6 +225,12 @@ export function Explain({ docId, onRead, onAsk }: ExplainProps) {
     void silence();
     setHearing(null);
   };
+  // Behind another view nothing is heard: the microphone is let go, and what was said is kept. What is waited for goes on.
+  useEffect(() => {
+    if (!away) return;
+    void silence();
+    setHearing(null);
+  }, [away]);
 
   /** The core being found, once for however many times it is wanted. */
   const search = useRef<Promise<string[] | null> | null>(null);

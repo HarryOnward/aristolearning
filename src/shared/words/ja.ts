@@ -125,6 +125,7 @@ export const JA: Words = {
     "Translate into {0}, change": "{0}に翻訳、変更",
     "Next page": "次のページ",
     "Translate this page again": "このページを翻訳し直す",
+    "{0} of {1} translated": "{1} ページ中 {0} ページ翻訳済み",
     "Translating…": "翻訳中…",
     "This page has no text to translate.": "このページには翻訳できるテキストがありません。",
     "This page is already in {0}.": "このページはすでに{0}です。",

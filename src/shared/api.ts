@@ -1,7 +1,7 @@
 import type { Language } from "./i18n";
 import type { Section } from "./sections";
 import type { ReadingSummary } from "./readings";
-import type { Translated, TranslatedPage, Translating } from "./translation";
+import type { Translated, TranslatedPage, Translating, TranslationProgress } from "./translation";
 import type { AddOutcome, AskInput, AskUpdate, CollectionSummary, CollectionView, DocRecord, DocSummary, Explained, ExportAs, ExportWhat, Finding, MapUpdate, Mine, Move, Note, NoteChange, NoteInput, OwnPicture, PaintingCard, PointId, Question, Remark, SearchHit, Standing, TopicsView } from "./types";
 
 /** An AI the app can put questions to. */
@@ -188,14 +188,18 @@ export interface AppApi {
     /** The pages of a document kept in a language, by their numbers. */
     kept(docId: string, language: Language): Promise<Record<number, TranslatedPage>>;
     /**
-     * Has a page translated, unless it is kept. `ahead`: before the reader is there, so nothing gives way to it. `again`: what is
-     * kept of it is dropped first. A page the reader has come to stops the one being translated; that one rejects with "Stopped.".
+     * The reader has come to a page: it is translated, unless it is kept, and from then on so are the pages after it, a few
+     * at a time, before the reader comes to them: in the document they came to last, and in no other. `again`: though it is
+     * kept; what is kept of it stays until the new page is whole. Nothing is stopped because the reader has gone elsewhere:
+     * what was begun is finished and kept.
      */
-    page(docId: string, page: number, language: Language, how?: { ahead?: boolean; again?: boolean }): Promise<Translated>;
-    /** Stops the page of a document that is being translated, if any; it is not kept. */
+    page(docId: string, page: number, language: Language, how?: { again?: boolean }): Promise<Translated>;
+    /** Stops the pages of a document that are being translated, as for another language; none of them is kept. Each rejects with "Stopped.". */
     stop(docId: string): Promise<void>;
     /** Calls `cb` with the blocks of a page there are so far, while it is being translated. Returns a function that stops listening. */
     onTranslating(cb: (made: Translating) => void): () => void;
+    /** Calls `cb` with how far a document is, whenever a page of it is begun or ends: also the pages nobody is at. Returns a function that stops listening. */
+    onProgress(cb: (far: TranslationProgress) => void): () => void;
   };
   /** The reader explains a document in their own words, a question about its core at a time. */
   explain: {
@@ -205,8 +209,10 @@ export interface AppApi {
     listen(docId: string, question: string, providerId: string): Promise<string | null>;
     /** The reader goes on: what the listener was thinking over is dropped. */
     hush(docId: string): Promise<void>;
-    /** Compares the last go with the document, and gives what came of it. */
+    /** Compares the last go with the document, and gives what came of it. One that is being compared already is waited for, and not compared twice. */
     check(docId: string, question: string, providerId: string): Promise<Finding[]>;
+    /** The questions of a document that are being compared now: a check goes on when the document is left, and is waited for again when it is opened. */
+    checking(docId: string): Promise<string[]>;
   };
   /** The map of a document's questions, or, with `collection`, a collection's: how deep each goes, and which answer it is about. */
   map: {
@@ -362,6 +368,7 @@ export const CHANNELS = [
   "explain:listen",
   "explain:hush",
   "explain:check",
+  "explain:checking",
   "map:place",
   "map:move",
   "map:say",
@@ -400,6 +407,7 @@ export type Channel = (typeof CHANNELS)[number];
 export const ASK_UPDATE = "ask:update";
 export const SUGGESTING = "ask:suggesting";
 export const TRANSLATING = "translate:translating";
+export const TRANSLATION_PROGRESS = "translate:progress";
 /** Sent when the menu asks for the list of keys. */
 export const SHOW_KEYS = "keys:show";
 export const MAP_UPDATE = "map:update";

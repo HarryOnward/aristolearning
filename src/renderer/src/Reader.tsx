@@ -122,6 +122,11 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
     openedFrom.current = null;
   };
   useEffect(() => leaveView(id, view), [id, view]);
+  /** The document the reader has gone to explain since it was opened. That view is kept behind the others from then on: what it waits for goes on, and they find it as they left it. */
+  const [explaining, setExplaining] = useState<string | null>(null);
+  useEffect(() => {
+    if (view === "explain") setExplaining(id);
+  }, [id, view]);
   /** The translation is beside the pages of this document: kept with the document it was chosen for, so that another one opened here is never taken to have it. */
   const [turned, setTurned] = useState(() => ({ id, on: translationLeft(id) }));
   const wanted = turned.id === id ? turned.on : translationLeft(id);
@@ -156,11 +161,6 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
   /** The passage that is of the block pointed at in the translation, and what the pages tell the translation of the pointer on them. */
   const [twin, setTwin] = useState<Box[] | null>(null);
   const sheet = useRef<FromPages | null>(null);
-  // A page is translated only for a reader who has the column before them: turned off, in another view, or with the document left, it is stopped.
-  useEffect(() => {
-    if (!translating) return;
-    return () => void window.app.translate.stop(id).catch(() => {});
-  }, [translating, id]);
   const { conversation, map } = useMap(id);
   /** Raised to begin a question on the map, which has its own place for one. */
   const [mapAsking, setMapAsking] = useState(0);
@@ -653,9 +653,11 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           }}
         />
       )}
-      {record && bytes && view === "explain" && (
+      {record && bytes && (view === "explain" || explaining === id) && (
         <Explain
+          key={id}
           docId={id}
+          away={view !== "explain"}
           onRead={({ page: n, quote }) => {
             setView("read");
             setNotebook(false);

@@ -8,8 +8,8 @@ import { PlaceService } from "../core/place";
 import { Readings } from "../core/reading-log";
 import { SuggestService, type Suggesting } from "../core/suggest";
 import { TranslateService } from "../core/translate";
-import { TRANSLATING } from "../shared/api";
-import type { Translating } from "../shared/translation";
+import { TRANSLATING, TRANSLATION_PROGRESS } from "../shared/api";
+import type { Translating, TranslationProgress } from "../shared/translation";
 import { isLanguage, language, speak, type Language } from "../shared/i18n";
 import { lettersOf, readerAsksIn } from "../shared/language";
 import { isCover } from "../shared/covers";
@@ -41,6 +41,7 @@ import type { Section } from "../shared/sections";
 export interface Host {
   handle(channel: Channel, fn: (...args: unknown[]) => Promise<Reply<unknown>>): void;
   send(channel: typeof TRANSLATING, made: Translating): void;
+  send(channel: typeof TRANSLATION_PROGRESS, far: TranslationProgress): void;
   send(channel: typeof ASK_UPDATE, update: AskUpdate): void;
   send(channel: typeof MAP_UPDATE, update: MapUpdate): void;
   send(channel: typeof SUGGESTING, made: Suggesting): void;
@@ -226,7 +227,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     cols = new Collections(lib);
     ask = new AskService(lib, opts.providers, () => new Date(), (id) => looks.of(id));
     suggest = new SuggestService(lib, opts.providers, () => new Date(), (made) => host.send(SUGGESTING, made), () => readerAsksIn(asks, undefined, language()));
-    translate = new TranslateService(lib, opts.providers, () => new Date(), (made) => host.send(TRANSLATING, made));
+    translate = new TranslateService(lib, opts.providers, () => new Date(), (made) => host.send(TRANSLATING, made), (far) => host.send(TRANSLATION_PROGRESS, far));
     map = new PlaceService(lib, opts.providers);
     explain = new ExplainService(lib, opts.providers, () => new Date());
     tidy = new TidyService(lib, opts.providers);
@@ -574,14 +575,15 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     "translate:page": async (docId, page, to, how) => {
       if (!translate) throw new Error(NO_LIBRARY);
       if (typeof docId !== "string" || !Number.isInteger(page) || !isLanguage(to)) throw new Error("That request could not be understood by the app.");
-      const { ahead, again } = Object(how) as { ahead?: unknown; again?: unknown };
-      return translate.page(docId, page as number, to, translator(), { ahead: ahead === true, again: again === true });
+      const { again } = Object(how) as { again?: unknown };
+      return translate.page(docId, page as number, to, translator(), { again: again === true });
     },
     "translate:stop": async (docId) => translate?.stop(String(docId)),
     "explain:tell": async (docId, question, text) => explaining().tell(...asWords(docId, question, text)),
     "explain:listen": async (docId, question, providerId) => explaining().listen(...asWords(docId, question, providerId)),
     "explain:hush": async (docId) => explaining().hush(String(docId)),
     "explain:check": async (docId, question, providerId) => explaining().check(...asWords(docId, question, providerId)),
+    "explain:checking": async (docId) => explaining().checking(String(docId)),
     "map:place": async (docId, ids, providerId, collection) => {
       if (!map) throw new Error(NO_LIBRARY);
       if (typeof docId !== "string" || typeof providerId !== "string" || !(ids === null || (Array.isArray(ids) && ids.every(isPointId)))) throw new Error("That request could not be understood by the app.");
@@ -733,5 +735,5 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
 
 // Keeps the channel table and the interface's API in step: a method added to one and not the other fails to compile.
 type Flat = { [G in keyof AppApi]: { [M in keyof AppApi[G]] : `${G & string}:${M & string}` }[keyof AppApi[G]] }[keyof AppApi];
-type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "translate:onTranslating" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
+type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "translate:onTranslating" | "translate:onProgress" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
 export const _channelsMatchApi: _Check = true;

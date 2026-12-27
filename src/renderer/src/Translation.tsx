@@ -16,7 +16,7 @@ import "./translation.css";
 
 /** How long the page being read has to stay the same before the sheet turns to it: a page that was only passed is not translated. */
 const SETTLED = 400;
-/** What the app says of a page whose translating was stopped: by the reader going elsewhere, which is nothing to tell them of. */
+/** What the app says of a page whose translating was stopped: for another language, or to make room for the page the reader came to, which is nothing to tell them of. */
 const STOPPED = "Stopped.";
 /** How long the pointer has to rest on a block, or on a passage of the page, before the two are tinted: what it only passes over is not. */
 const RESTED = 120;
@@ -26,9 +26,11 @@ const GAP = 8;
 const BAR_ROOM = 64;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Whether what is known of a page is that very page, as it was made. */
+const sameAs = (has: Outcome | undefined, page: TranslatedPage): boolean => has?.state === "done" && has.page.made === page.made && has.page.by === page.by;
 const nameOf = (of: Language): string => LANGUAGES.find((l) => l.value === of)!.label;
 
-/** What there is of a page in the reader's language: `stopped` is one that was being translated before the reader's eyes and no longer is. */
+/** What there is of a page in the reader's language: `arriving` is one the reader has come to that is being translated; `stopped` is one that was being translated before their eyes and no longer is. */
 type Outcome = { state: "done"; page: TranslatedPage } | { state: "none" } | { state: "arriving" } | { state: "failed"; text: string } | { state: "stopped" };
 
 /** The language, and what there is of each page in it. `turn` counts how often that was looked up: what was asked for before the last time is no longer waited for. */
@@ -230,16 +232,17 @@ export function Translation({
 
   /** Null until it is known which language, and what is kept in it. */
   const [known, setKnown] = useState<Known | null>(null);
-  /** The blocks there are so far of the pages being translated. */
+  /** The blocks there are so far of the pages being translated: of the one before the reader, and of those made before they come to them. */
   const [told, setTold] = useState<Readonly<Record<number, readonly TranslatedBlock[]>>>({});
+  /** How many pages are ready of how many, while any is being translated. */
+  const [far, setFar] = useState<{ ready: number; pages: number } | null>(null);
   /** The page the sheet shows. */
   const [shown, setShown] = useState(page);
   /** Why the language could not be changed. */
   const [problem, setProblem] = useState<string | null>(null);
   const turns = useRef(0);
-  /** Which asking each page is waited for from, and the pages asked for before the reader is there. */
+  /** Which asking each page is waited for from. */
   const asks = useRef(new Map<number, number>());
-  const aheads = useRef(new Set<number>());
   const asked = useRef(0);
   /** How far down each page the reader was. */
   const places = useRef<Record<number, number>>({});
@@ -249,9 +252,9 @@ export function Translation({
 
   const take = (to: Language, turn: number, kept: Readonly<Record<number, TranslatedPage>>) => {
     asks.current.clear();
-    aheads.current.clear();
     places.current = {};
     setTold({});
+    setFar(null);
     setKnown({ to, turn, pages: Object.fromEntries(Object.entries(kept).map(([n, made]) => [n, { state: "done", page: made }])) });
   };
   /** What is kept is only what need not be asked for: where it cannot be read, each page says why when it is asked for. */
@@ -276,50 +279,62 @@ export function Translation({
       }),
     [docId],
   );
+  // Pages are translated before the reader comes to them, and while they are elsewhere: each is taken as it comes whole.
+  useEffect(
+    () =>
+      window.app.translate.onProgress(({ docId: of, language: to, working, ready, pages: all, made }) => {
+        if (of !== docId || to !== now.current.to) return;
+        setFar(working.length > 0 ? { ready, pages: all } : null);
+        // What had come of a page that is no longer being translated is nothing to show.
+        setTold((was) => (Object.keys(was).every((n) => working.includes(Number(n))) ? was : Object.fromEntries(Object.entries(was).filter(([n]) => working.includes(Number(n))))));
+        if (made) setKnown((was) => (was && was.to === to && !sameAs(was.pages[made.page], made.translated) ? { ...was, pages: { ...was.pages, [made.page]: { state: "done", page: made.translated } } } : was));
+      }),
+    [docId],
+  );
 
   /** What has come of a page, or with null that nothing is known of it any more. */
   const settle = (turn: number, n: number, out: Outcome | null) => {
-    setTold(({ [n]: _, ...rest }) => rest);
+    setTold((was) => {
+      if (!(n in was)) return was;
+      const { [n]: _, ...rest } = was;
+      return rest;
+    });
     setKnown((was) => {
       if (!was || was.turn !== turn) return was;
+      // A page that is before the reader as it was made stays the one it is.
+      if (out?.state === "done" && sameAs(was.pages[n], out.page)) return was;
       const { [n]: _, ...rest } = was.pages;
       return { ...was, pages: out ? { ...rest, [n]: out } : rest };
     });
   };
 
-  /** Has a page translated: the one shown, or with `ahead` the one after it, which the reader is not waiting for. */
-  const ask = (n: number, how: { ahead?: boolean; again?: boolean } = {}) => {
+  /**
+   * Tells the app that the reader has come to a page: it is translated unless it is kept, and the pages after it are from
+   * then on. A page that is whole stays before the reader meanwhile. `again`: though it is kept.
+   */
+  const ask = (n: number, how: { again?: boolean } = {}) => {
     if (!known) return;
     const { to, turn } = known;
     const mine = ++asked.current;
-    if (how.ahead) aheads.current.add(n);
-    else {
-      asks.current.set(n, mine);
-      // Of one document one page is translated at a time: the one that was arriving gives way, and is asked for anew when the reader is back at it.
-      const gone = Object.keys(known.pages).map(Number).filter((other) => other !== n && known.pages[other]?.state === "arriving");
-      for (const other of gone) asks.current.delete(other);
-      setTold((was) => Object.fromEntries(Object.entries(was).filter(([other]) => !gone.includes(Number(other)) && !(how.again && Number(other) === n))));
-      setKnown((was) => (was && was.turn === turn ? { ...was, pages: { ...Object.fromEntries(Object.entries(was.pages).filter(([other]) => !gone.includes(Number(other)))), [n]: { state: "arriving" } } } : was));
-    }
-    /** Still the asking the page is waited for from: one that gave way to another page is not, and what went wrong with it is nothing to tell. */
+    asks.current.set(n, mine);
+    const has = known.pages[n]?.state;
+    if (how.again) setTold(({ [n]: _, ...rest }) => rest);
+    if (how.again || !(has === "done" || has === "none" || has === "arriving")) setKnown((was) => (was && was.turn === turn ? { ...was, pages: { ...was.pages, [n]: { state: "arriving" } } } : was));
+    /** Still the asking the page is waited for from: what went wrong with an earlier one is told by the later. */
     const waited = () => asks.current.get(n) === mine;
     window.app.translate.page(docId, n, to, how).then(
       (out) => {
         if (turns.current !== turn) return;
-        // It had to wait for another page; it may be asked for again.
-        if (out.state === "busy") return void aheads.current.delete(n);
         if (waited()) asks.current.delete(n);
         // A page that came whole is whole, whoever asked for it.
         settle(turn, n, out.state === "done" ? { state: "done", page: out.page } : { state: "none" });
       },
       (e: unknown) => {
-        if (turns.current !== turn) return;
-        const text = message(e);
-        // What went wrong with a page nobody was waiting for is said when it is asked for in earnest.
-        if (how.ahead) return void (text === STOPPED && aheads.current.delete(n));
-        if (!waited()) return;
+        if (turns.current !== turn || !waited()) return;
         asks.current.delete(n);
-        settle(turn, n, text !== STOPPED ? { state: "failed", text } : now.current.shown === n ? { state: "stopped" } : null);
+        const text = message(e);
+        // What went wrong is the reader's to hear while they are at the page, and nothing to tell them of when they are elsewhere.
+        settle(turn, n, now.current.shown !== n ? null : text !== STOPPED ? { state: "failed", text } : { state: "stopped" });
       },
     );
   };
@@ -333,16 +348,21 @@ export function Translation({
   }, [page]);
 
   const at = known && shown !== null ? known.pages[shown] : undefined;
-  // A page that is not kept is asked for when it is the one shown, and not before. Not again by itself when it was stopped while it was: only when the reader comes to it anew.
+  // The app is told of each page the reader comes to, kept or not: the pages after it are translated from there. One that went wrong or was stopped is asked for anew then, and not by itself while the reader stays at it.
   useEffect(() => {
-    if (known && shown !== null && (!at || at.state === "stopped")) ask(shown);
+    if (known && shown !== null) ask(shown);
   }, [docId, known?.turn, shown]);
-  // Once it is whole, the page after it: one page, so that the reader who reads on does not wait.
+  // What went wrong with a page is said while the reader is at it. It is forgotten once they have left: back at it, it is asked for anew, with nothing of before said first.
   useEffect(() => {
-    const next = (shown ?? 0) + 1;
-    if (!known || at?.state !== "done" || at.page.same || next > pages || known.pages[next] || aheads.current.has(next)) return;
-    ask(next, { ahead: true });
-  }, [docId, known, shown, pages]);
+    if (shown === null) return;
+    return () =>
+      setKnown((was) => {
+        const has = was?.pages[shown]?.state;
+        if (!was || (has !== "failed" && has !== "stopped")) return was;
+        const { [shown]: _, ...rest } = was.pages;
+        return { ...was, pages: rest };
+      });
+  }, [shown]);
 
   // Where the reader left a page, or the top of one they have not seen.
   useLayoutEffect(() => {
@@ -365,7 +385,7 @@ export function Translation({
     } catch (e) {
       return setProblem(message(e));
     }
-    // From here on nothing of the language before is taken: its page is stopped, and would otherwise be kept under this one's name.
+    // From here on nothing of the language before is taken: its pages are stopped, and a document is translated into one language at a time.
     const turn = ++turns.current;
     await window.app.translate.stop(docId).catch(() => {});
     const kept = await keptIn(to);
@@ -607,6 +627,8 @@ export function Translation({
       <Divider label={t("Width of the translation")} at={0} height={height} width={width} onWidth={onWidth} />
       <header>
         <span className="page">{shown === null ? "" : t("Page {0}", shown)}</span>
+        {/* Always there, and empty when nothing is being translated: nothing in the head moves when it comes and goes. */}
+        <span className="far">{far ? t("{0} of {1} translated", far.ready, far.pages) : ""}</span>
         {known && <Into to={known.to} onChoose={(to) => void choose(to)} />}
         <button className="btn icon close" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
           <Close />

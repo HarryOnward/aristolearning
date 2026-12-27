@@ -92,12 +92,19 @@
   background: rgb(255 255 255 / 14%);
 }
 
-/* The notebook: a sheet laid over the margin. The page beside it stays as it is. */
-/* What is beside the page is enlarged with it, for whoever needs larger print. */
-.reader :is(.margin, .leaf, .map, .explain, .translation) {
+/* What is read beside the page is enlarged with it, for whoever needs larger print. */
+.reader :is(.margin, .map, .explain, .translation) {
   --small: calc(14px * var(--print));
   --body: calc(16px * var(--print));
   --lead: calc(17px * var(--print));
+  font-size: var(--body);
+}
+
+/*
+ * The notebook is not: it is a list of the reader's own, with buttons like the bar's, and it is set in the bar's
+ * sizes however large the pages are. Its print is made larger with the whole app's.
+ */
+.reader .leaf {
   font-size: var(--body);
 }
 
@@ -107,12 +114,13 @@ body:has(> .trouble) .reader :is(.leaf, .translation) {
 }
 
 /* What shares the window with the pages is, though, only as far as the window carries it: in a small one it would be all there is to see. */
-.reader :is(.margin, .leaf, .translation) {
+.reader :is(.margin, .translation) {
   --small: clamp(14px, 1.1vw, calc(14px * var(--print)));
   --body: clamp(16px, 1.25vw, calc(16px * var(--print)));
   --lead: clamp(17px, 1.33vw, calc(17px * var(--print)));
 }
 
+/* The notebook: a sheet laid over the margin. The page beside it stays as it is. */
 .reader .leaf {
   position: absolute;
   z-index: 4;
@@ -148,12 +156,16 @@ body:has(> .trouble) .reader :is(.leaf, .translation) {
   grid-template: "name views does" / 1fr auto 1fr;
 }
 
-.reader .leaf[data-large] header .views {
-  grid-area: views;
+.reader .leaf[data-large] .top {
+  display: contents;
 }
 
-.reader .leaf[data-large] .does {
-  justify-self: end;
+.reader .leaf[data-large] .name {
+  grid-area: name;
+}
+
+.reader .leaf[data-large] header .views {
+  grid-area: views;
 }
 
 .reader .leaf[data-large] .leaves {

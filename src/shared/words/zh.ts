@@ -125,6 +125,7 @@ export const ZH: Words = {
     "Translate into {0}, change": "译成{0}，更换",
     "Next page": "下一页",
     "Translate this page again": "重新翻译这一页",
+    "{0} of {1} translated": "已译 {0} / {1} 页",
     "Translating…": "正在翻译…",
     "This page has no text to translate.": "这一页没有可翻译的文字。",
     "This page is already in {0}.": "这一页已经是{0}。",

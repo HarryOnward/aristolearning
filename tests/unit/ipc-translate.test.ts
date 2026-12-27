@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFake } from "../../src/core/providers/fake";
 import type { Provider } from "../../src/core/providers/types";
 import { startServices, type Host } from "../../src/main/ipc";
-import { TRANSLATING, type Channel, type Reply } from "../../src/shared/api";
+import { TRANSLATING, TRANSLATION_PROGRESS, type Channel, type Reply } from "../../src/shared/api";
 import type { Language } from "../../src/shared/i18n";
-import type { Translated, Translating } from "../../src/shared/translation";
+import type { Translated, TranslatedPage, Translating, TranslationProgress } from "../../src/shared/translation";
 import type { DocSummary } from "../../src/shared/types";
 
 const fx = (name: string) => join(import.meta.dirname, "..", "fixtures", name);
@@ -17,6 +17,7 @@ describe("translations, through the app's services", () => {
   let tmp: string;
   let handlers: Map<Channel, (...args: unknown[]) => Promise<Reply<unknown>>>;
   let translating: Translating[];
+  let progress: TranslationProgress[];
   let host: Host;
   const going: Awaited<ReturnType<typeof startServices>>[] = [];
   const call = async <T>(channel: Channel, ...args: unknown[]): Promise<Reply<T>> => (await handlers.get(channel)!(...args)) as Reply<T>;
@@ -45,10 +46,14 @@ describe("translations, through the app's services", () => {
     await mkdir(join(tmp, "lib"));
     handlers = new Map();
     translating = [];
+    progress = [];
     // No more of the system than these calls come to.
     host = {
       handle: (channel: Channel, fn: (...args: unknown[]) => Promise<Reply<unknown>>) => void handlers.set(channel, fn),
-      send: (channel: string, made: unknown) => void (channel === TRANSLATING && translating.push(made as Translating)),
+      send: (channel: string, made: unknown) => {
+        if (channel === TRANSLATING) translating.push(made as Translating);
+        if (channel === TRANSLATION_PROGRESS) progress.push(made as TranslationProgress);
+      },
       pickFile: async () => fx("two-pages.pdf"),
       trash: (path: string) => rm(path, { recursive: true }),
       press: {},
@@ -84,22 +89,31 @@ describe("translations, through the app's services", () => {
     expect(await value("translate:language")).toBe("en");
   });
 
-  it("has a page translated by the AI that answers, tells of its blocks as they come, and keeps it", async () => {
+  it("has a page translated by the AI that answers, tells of its blocks as they come, and keeps it; the page after it is translated unasked, and how far the document is is told", async () => {
     await start();
     const id = await add();
     expect(await value("translate:kept", id, "zh")).toEqual({});
     const out = await value<Translated>("translate:page", id, 1, "zh");
     if (out.state !== "done") throw new Error("not translated");
     expect(out.page).toMatchObject({ by: "fake", blocks: [{ kind: "text", opens: "Attention Is All You Need", text: "[Simplified Chinese] Attention Is All You Need" }, { text: "[Simplified Chinese] The first page says a good deal about attention." }] });
-    expect(translating.map((made) => made.blocks.length)).toEqual([1, 2]);
-    expect(translating.at(-1)).toEqual({ docId: id, language: "zh", page: 1, blocks: out.page.blocks });
-    expect(await value("translate:kept", id, "zh")).toEqual({ 1: out.page });
+    /** What was told of the first page: the one after it is being translated meanwhile, and is told of too. */
+    const first = () => translating.filter((made) => made.page === 1);
+    expect(first().map((made) => made.blocks.length)).toEqual([1, 2]);
+    expect(first().at(-1)).toEqual({ docId: id, language: "zh", page: 1, blocks: out.page.blocks });
+    // The second page was not asked for: it is translated because the reader is at the first, and kept like it.
+    const kept = () => value<Record<number, TranslatedPage>>("translate:kept", id, "zh");
+    await vi.waitFor(async () => expect(Object.keys(await kept())).toEqual(["1", "2"]));
+    expect((await kept())[1]).toEqual(out.page);
+    expect((await kept())[2]).toMatchObject({ by: "fake", blocks: [{ text: "[Simplified Chinese] The second page then goes on to say rather more of it." }] });
     expect(await value("translate:kept", id, "fr")).toEqual({});
+    // How far it is goes to the window at each step, also for the page nobody is at.
+    await vi.waitFor(() => expect(progress.at(-1)).toMatchObject({ docId: id, language: "zh", working: [], ready: 2, pages: 2, made: { page: 2 } }));
+    expect(progress.some((far) => far.working.includes(2) && far.ready < 2)).toBe(true);
     // Asked for again, it is the kept one; told to do it again, it is made anew.
     expect(await value("translate:page", id, 1, "zh")).toEqual(out);
-    expect(translating).toHaveLength(2);
+    expect(first()).toHaveLength(2);
     expect(await value("translate:page", id, 1, "zh", { again: true })).toMatchObject({ state: "done" });
-    expect(translating).toHaveLength(4);
+    expect(first()).toHaveLength(4);
   });
 
   it("asks the AI the reader chose where there are several, and none before they have chosen", async () => {

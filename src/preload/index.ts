@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { ASK_UPDATE, MAP_UPDATE, SHOW_KEYS, SUGGESTING, SPEECH_PROGRESS, UPDATE, type AppApi, type Channel, type Reply, type SpeechProgress, type Update } from "../shared/api";
-import { TRANSLATING } from "../shared/api";
-import type { Translating } from "../shared/translation";
+import { TRANSLATING, TRANSLATION_PROGRESS } from "../shared/api";
+import type { Translating, TranslationProgress } from "../shared/translation";
 import type { AskUpdate, MapUpdate } from "../shared/types";
 
 async function call<T>(channel: Channel, ...args: unknown[]): Promise<T> {
@@ -101,12 +101,18 @@ const api: AppApi = {
       ipcRenderer.on(TRANSLATING, listener);
       return () => void ipcRenderer.removeListener(TRANSLATING, listener);
     },
+    onProgress: (cb) => {
+      const listener = (_event: unknown, far: TranslationProgress) => cb(far);
+      ipcRenderer.on(TRANSLATION_PROGRESS, listener);
+      return () => void ipcRenderer.removeListener(TRANSLATION_PROGRESS, listener);
+    },
   },
   explain: {
     tell: (docId, question, text) => call("explain:tell", docId, question, text),
     listen: (docId, question, providerId) => call("explain:listen", docId, question, providerId),
     hush: (docId) => call("explain:hush", docId),
     check: (docId, question, providerId) => call("explain:check", docId, question, providerId),
+    checking: (docId) => call("explain:checking", docId),
   },
   map: {
     place: (docId, ids, providerId, collection) => call("map:place", docId, ids, providerId, collection === true),

@@ -218,18 +218,14 @@ describe("the translation, in the reader", () => {
     expect(screen.getByTestId("chosen").textContent).toBe("500");
   });
 
-  it("stops the page being translated when it is turned off, when the reader goes to another view, and when they leave the document", async () => {
+  it("stops nothing when the column is turned off, when the reader goes to another view, or when they leave the document: what is being translated goes on", async () => {
     const { app, unmount } = await open();
     await userEvent.click(button());
-    expect(app.translate.stop).not.toHaveBeenCalled();
     await userEvent.click(button());
-    expect(app.translate.stop.mock.calls).toEqual([["d"]]);
     await userEvent.click(button());
     await userEvent.click(screen.getByRole("button", { name: "Question map" }));
-    expect(app.translate.stop).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("button", { name: "Read" }));
-    expect(app.translate.stop).toHaveBeenCalledTimes(2);
     unmount();
-    expect(app.translate.stop).toHaveBeenCalledTimes(3);
+    expect(app.translate.stop).not.toHaveBeenCalled();
   });
 });

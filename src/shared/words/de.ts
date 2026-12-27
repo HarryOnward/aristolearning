@@ -125,6 +125,7 @@ export const DE: Words = {
     "Translate into {0}, change": "Übersetzen in {0}, ändern",
     "Next page": "Nächste Seite",
     "Translate this page again": "Diese Seite neu übersetzen",
+    "{0} of {1} translated": "{0} von {1} übersetzt",
     "Translating…": "Wird übersetzt…",
     "This page has no text to translate.": "Diese Seite enthält keinen Text zum Übersetzen.",
     "This page is already in {0}.": "Diese Seite ist bereits auf {0}.",
