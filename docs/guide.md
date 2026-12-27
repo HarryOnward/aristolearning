@@ -164,7 +164,7 @@ The note in the lower left corner opens a mixer: rain, a stream, the sea, wind, 
 
 It goes on from screen to screen. It is silent while the microphone is listening. Next time it is as you left it, and waits for you to press Play.
 
-The sounds and the instruments are worked out by the app, not recorded, and nothing is fetched. The recordings are by Kimiko Ishizaka, who has given up all rights in them (CC0): the [Open Goldberg Variations](https://opengoldbergvariations.org/) and the [Open Well-Tempered Clavier](https://welltemperedclavier.org/).
+The sounds and the instruments are worked out by the app, not recorded, except the rain, and nothing is fetched. The rain is a recording, ["Rain_Loop.wav"](https://freesound.org/people/Snoopy20111/sounds/399072/) by Snoopy20111 on Freesound. The recordings of Bach are by Kimiko Ishizaka: the [Open Goldberg Variations](https://opengoldbergvariations.org/) and the [Open Well-Tempered Clavier](https://welltemperedclavier.org/). Both have given up all rights in their recordings (CC0).
 
 ## Your reading
 

@@ -87,6 +87,11 @@ Failed: gone
     expect(renderMarkdown(rec)).toBe("# Attention Is All You Need\n\n## 1. A?\n\nHalf an answer\n\nStopped before the answer was complete.\n");
   });
 
+  it("leaves out how much of a long document the AI had before it when it answered", () => {
+    const rec = doc([{ n: 1, anchor: null, turns: [turn({ question: "Is it anywhere?", answer: "Nowhere.", drawn: { pages: "1 to 24", count: 24, of: 210 } })] }]);
+    expect(renderMarkdown(rec)).toBe("# Attention Is All You Need\n\n## 1. Is it anywhere?\n\nNowhere.\n");
+  });
+
   it("keeps a question that spans lines on one heading line", () => {
     const rec = doc([{ n: 1, anchor: null, turns: [turn({ question: "Why this,\n  and not that?", answer: "Because." })] }]);
     expect(renderMarkdown(rec)).toContain("\n## 1. Why this, and not that?\n\nBecause.\n");

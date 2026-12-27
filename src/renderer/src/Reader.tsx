@@ -17,7 +17,7 @@ import { PdfView, type Asked, type GoTo } from "./PdfView";
 import { Explain, type Passage } from "./Explain";
 import { Finder, type Sought } from "./Finder";
 import { QuestionMap } from "./QuestionMap";
-import { printOf, TextSize, useTextSize } from "./TextSize";
+import { linkInkOf, printOf, TextSize, useTextSize, widestOf } from "./TextSize";
 import { Views } from "./Views";
 import { Whereabouts } from "./Whereabouts";
 import { useMap } from "./useMap";
@@ -585,6 +585,8 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           onArranged={setSlip}
           size={size}
           print={record ? printOf(record) : 1}
+          widest={widestOf(record)}
+          linkInk={linkInkOf(record)}
           onFull={setFull}
           color={color}
           onHighlight={highlight}
@@ -598,6 +600,7 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           twin={(translating && twin) || undefined}
           onPoint={translating ? (at) => sheet.current?.point(at) : undefined}
           onPress={translating ? (at) => sheet.current?.press(at) : undefined}
+          onFollow={({ page, url }) => void window.app.outside.follow(id, page, url).catch((e: unknown) => setProblem(message(e)))}
           onElsewhere={(onAsked) => {
             // What a press puts away is what was open when it came: a question begun in the moment after it is not what the reader pressed away from.
             const was = conversation.desk.current?.seen() ?? null;

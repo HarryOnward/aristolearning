@@ -195,6 +195,49 @@ describe("the background sound", () => {
     expect(d.state.problem).toBe("Rain could not be played.");
   });
 
+  it("tries a sound again that could not be made, once it is turned up again, and no longer says that it could not be played", async () => {
+    maker.bed.mockRejectedValueOnce(new Error("its file could not be read"));
+    const d = desk();
+    d.set("rain", 0.5);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(d.state.problem).toBe("Rain could not be played.");
+    expect(context.sources).toHaveLength(0);
+    d.set("rain", 0.6);
+    expect(d.state.problem).toBeNull();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(maker.bed).toHaveBeenCalledTimes(2);
+    expect(context.sources.map((s) => s.started)).toEqual([true]);
+    expect(d.state.problem).toBeNull();
+    // It is there now, and is not made once more for being turned further up.
+    d.set("rain", 0.7);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(maker.bed).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a sound again that could not be made, once the sound is played again", async () => {
+    maker.bed.mockRejectedValueOnce(new Error("its file could not be read"));
+    const d = desk();
+    d.set("rain", 0.5);
+    await vi.advanceTimersByTimeAsync(10);
+    d.pause();
+    d.play();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(maker.bed).toHaveBeenCalledTimes(2);
+    expect(context.sources.map((s) => s.started)).toEqual([true]);
+    expect(d.state.problem).toBeNull();
+  });
+
+  it("goes on saying that a sound could not be played while it still cannot be made", async () => {
+    maker.bed.mockRejectedValue(new Error("its file could not be read"));
+    const d = desk();
+    d.set("rain", 0.5);
+    await vi.advanceTimersByTimeAsync(10);
+    d.set("rain", 0.6);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(maker.bed).toHaveBeenCalledTimes(2);
+    expect(d.state.problem).toBe("Rain could not be played.");
+  });
+
   it("says so when a recording cannot be read", () => {
     const d = desk();
     d.set("classical", 0.5);

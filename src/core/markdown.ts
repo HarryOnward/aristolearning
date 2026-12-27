@@ -1,5 +1,4 @@
 import { said, t } from "../shared/i18n";
-import { drawnFrom } from "../shared/drawn";
 import { hasPlace, idOf, levelNames, numbersOf } from "../shared/map";
 import { inReadingOrder } from "../shared/notes";
 import type { CollectionRecord, DocRecord, Explained, Finding, Turn } from "../shared/types";
@@ -20,7 +19,6 @@ function turnBlocks(turn: Turn, collection: boolean): string[] {
   if (answer) out.push(answer);
   if (turn.status === "failed") out.push(t("Failed: {0}", said(turn.error ?? "unknown error")));
   else if (turn.status === "stopped") out.push(answer ? t("Stopped before the answer was complete.") : t("Stopped before an answer arrived."));
-  if (turn.drawn) out.push(drawnFrom(turn.drawn));
   if (turn.said) out.push(`**${t("In your own words:")}** ${oneLine(turn.said)}`);
   const beside = turn.said && turn.remark ? (turn.remark.is === "fits" ? turn.remark.yours : turn.remark.text) : undefined;
   if (beside) out.push(`**${t("Beside the answer:")}** ${oneLine(beside)}`);

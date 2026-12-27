@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import * as pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.mjs";
+import { webLinks, type Link } from "../shared/links";
 import { plain } from "../shared/plain";
 import { pageTitle, usableMetaTitle, type TextRun } from "./pdf-title";
 
@@ -94,3 +95,17 @@ export const splitPages = (text: string): string[] =>
     .split(/^=== Page \d+ ===$/m)
     .slice(1)
     .map((page) => page.trim());
+
+/** The links out to the web on one page of a PDF; none on a page it does not have. */
+export async function linksOn(pdfPath: string, n: number): Promise<Link[]> {
+  const data = new Uint8Array(await readFile(pdfPath));
+  const task = getDocument({ data, verbosity: 0, useSystemFonts: true });
+  try {
+    const doc = await task.promise;
+    if (!Number.isInteger(n) || n < 1 || n > doc.numPages) return [];
+    const page = await doc.getPage(n);
+    return webLinks(await page.getAnnotations(), page.getViewport({ scale: 1 }));
+  } finally {
+    await task.destroy();
+  }
+}

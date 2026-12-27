@@ -1,5 +1,6 @@
 import { t } from "../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
+import { LINK_INK, PRINT, SHEET_POINTS } from "../../shared/sheet";
 import type { DocRecord } from "../../shared/types";
 import { Minus, Plus } from "./icons";
 import { keptLook, LOOK, wear, type Look } from "./look";
@@ -26,6 +27,24 @@ const isPdf = ({ file, url }: DocRecord): boolean => !((file ? !/\.pdf$/i.test(f
 
 /** How much larger than a page the app has set a PDF's is shown, where there is room: its print is smaller. */
 export const printOf = (record: DocRecord): number => (isPdf(record) ? 1.1 : 1);
+
+/** The size the print of a page the app has set is shown in where there is room, in pixels: the size an article is set in to be read on a screen. */
+const READ = 18;
+
+/**
+ * How wide a page the app has set is shown at most while the reader has it at its usual size. Its print is large
+ * for its sheet, a book's page, so that a sheet as wide as any page may be would show it far larger than anything
+ * is read in: it is as wide as shows the print in the size above. A PDF's print is of whatever size, and its pages
+ * are as wide as any may be.
+ */
+export const widestOf = (record: DocRecord): number | undefined => (isPdf(record) ? undefined : Math.round((READ * SHEET_POINTS) / PRINT.usual));
+
+/**
+ * The colour the words of a link are shown in on a page the app has set, where every link is printed as the words
+ * around it are. A PDF's links are left as its makers printed them: there a link may as well be a picture, or a
+ * whole line of a list.
+ */
+export const linkInkOf = (record: DocRecord): string | undefined => (isPdf(record) ? undefined : LINK_INK);
 
 /** How large the reader has the pages of a document, and the way to change it: a tenth at a time, or back to 1 with 0. */
 export function useTextSize(record: DocRecord | null): [number, (by: -1 | 0 | 1) => void] {

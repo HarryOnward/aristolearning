@@ -77,4 +77,10 @@ describe("taking the article out of a page", () => {
     expect(out.pictures).toEqual([new URL("/pic.png", document.baseURI).href]);
     expect(document.querySelectorAll("p")).toHaveLength(9); // the page itself is left alone
   });
+  it("keeps a link that leads out of the page, with its whole address, and makes one to a place in the page itself only its words", () => {
+    const here = document.baseURI.split("#")[0]!;
+    document.head.innerHTML = "<title>Live</title>";
+    document.body.innerHTML = `<main>${ARTICLE}<p>See <a href="/other#part">the other page</a>, the note<a href="#note-1">[1]</a>, <a href="${here}#top">the top</a> and <a href="${here}">this page</a>.</p></main>`;
+    expect(take().html).toContain(`<p>See <a href="${new URL("/other#part", here).href}">the other page</a>, the note[1], the top and this page.</p>`);
+  });
 });

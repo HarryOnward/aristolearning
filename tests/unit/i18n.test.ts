@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { parseSync } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
 import { COVERS } from "../../src/shared/covers";
-import { drawnBriefly, drawnFrom } from "../../src/shared/drawn";
 import { LANGUAGES, languageFor, said, speak, t, WORDS, type Words } from "../../src/shared/i18n";
 import { LEVEL_MEANS, LEVELS, levelNames } from "../../src/shared/map";
 import { HIGHLIGHT_COLORS } from "../../src/shared/notes";
@@ -52,7 +51,7 @@ describe("the interface in Chinese", () => {
     // What is written for an AI or for a program is not for the reader.
     const others = /prompt\.ts|fake\.ts|whole-message|terms\.ts|words\/|i18n\.ts|transcriber|convert\/paper|convert\/painting|paintings\.|markdown\.ts/;
     // Never shown as they are: each is the cause of something that is said in other words.
-    const within = /^(It is too large|It has no|missing$|corrupt$|late$|No answer$|Nothing came in time|The words \{0\} may|The app's speech recognition has|The museum did not give|What the museum gave|The picture (is too large|could not be made ready)|That is not a picture|\{0\} cannot be installed from here|\{0\} has no site called|What \{0\} starts could not|There is no such painting)/;
+    const within = /^(\{0\} could not be read: |The recording is shorter than its loop|It is too large|It has no|missing$|corrupt$|late$|No answer$|Nothing came in time|The words \{0\} may|The app's speech recognition has|The museum did not give|What the museum gave|The picture (is too large|could not be made ready)|That is not a picture|\{0\} cannot be installed from here|\{0\} has no site called|What \{0\} starts could not|There is no such painting)/;
     for (const { file, program } of parsed)
       if (!others.test(file))
         visit(program, (n, up) => {
@@ -120,10 +119,8 @@ describe("a message made in English", () => {
   });
 });
 
-it("says how much of a document was read, and where a question stands, in the reader's language", () => {
+it("says how many questions there are, and where a question stands, in the reader's language", () => {
   speak("zh");
   expect(t("{0} questions", 3)).toBe("3 个问题");
-  expect(drawnFrom({ pages: "3, 81 to 85 and 140", count: 7, of: 200 })).toBe("回答依据全文 200 页中的 7 页：3、81–85、140。");
-  expect(drawnBriefly({ pages: "", count: 5, of: 5 })).toBe("依据全部 5 页");
   expect(levelNames()).toEqual(["文中说了什么", "它如何运作", "为什么必然如此", "基本事实"]);
 });

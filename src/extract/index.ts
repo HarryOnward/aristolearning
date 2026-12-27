@@ -91,6 +91,8 @@ function scrub(root: Node, base: string | null): Pick<Cleaned, "html" | "picture
       return address;
     }
   };
+  /** The page's own address, without a place in it: a link to that leads nowhere but the page itself. */
+  const own = base ? whole("") : null;
   const picture = (address: string | null, from: Element, to: Node) => {
     const [w, h] = [size(from, "width"), size(from, "height")];
     if (!address || (w !== null && w <= 2) || (h !== null && h <= 2)) return;
@@ -117,7 +119,7 @@ function scrub(root: Node, base: string | null): Pick<Cleaned, "html" | "picture
       } else if (KEPT.has(name) || GROUPS.has(name)) {
         const href = name === "a" ? whole(el.getAttribute("href") ?? "") : "";
         // A link that leads nowhere on paper (within the page, or to a script) is only its words.
-        if (name === "a" && !/^https?:\/\//i.test(href)) {
+        if (name === "a" && (!/^https?:\/\//i.test(href) || href.split("#")[0] === own)) {
           copy(el, to);
           continue;
         }

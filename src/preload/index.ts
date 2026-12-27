@@ -175,6 +175,7 @@ const api: AppApi = {
   },
   outside: {
     open: (address) => call("outside:open", address),
+    follow: (id, page, address) => call("outside:follow", id, page, address),
     copy: (text) => call("outside:copy", text),
     showSaved: () => call("outside:showSaved"),
   },

@@ -33,6 +33,8 @@ interface Channel {
   /** Counts the loops asked for, so that one overtaken by a later one is dropped. */
   turn: number;
   wait?: ReturnType<typeof setTimeout>;
+  /** For a loop that could not be made: makes it, the next time it is wanted. */
+  again?: () => void;
 }
 
 /** All that is there once something is to be heard. */
@@ -220,6 +222,11 @@ export class Desk {
     const v = this.state.levels[id];
     const it = v > 0 ? this.channel(id) : this.channels.get(id);
     it?.gain.gain.setTargetAtTime(gainFor(id, v), this.engine!.ctx.currentTime, 0.12);
+    // What could not be made is tried again now that it is wanted again, and until that fails nothing is wrong.
+    if (v > 0 && it?.again) {
+      this.change({ problem: null });
+      it.again();
+    }
   }
 
   private toMood(mood: Settings["mood"]): void {
@@ -339,10 +346,12 @@ export class Desk {
   private async lay(id: BedId, it: Channel): Promise<void> {
     const { ctx, maker } = this.engine!;
     const turn = ++it.turn;
+    delete it.again;
     let made: Made;
     try {
       made = await maker.bed(id, this.state.tones[id]);
     } catch {
+      if (turn === it.turn) it.again = () => void this.lay(id, it);
       return this.fail(id);
     }
     if (turn !== it.turn) return;

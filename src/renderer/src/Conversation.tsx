@@ -1,5 +1,4 @@
 import { said, t } from "../../shared/i18n";
-import { drawnFrom } from "../../shared/drawn";
 import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { closed, curly, headed, lines, paragraphs, pieces, soFar, type Line } from "../../shared/answer";
@@ -185,7 +184,6 @@ export function TurnView({ turn, arriving, corrected, collection, onPage }: { tu
       {!arriving && turn.status === "failed" && <div className="turn-note failed">{t("Failed: {0}", said(turn.error ?? "unknown error"))}</div>}
       {!arriving && turn.status === "failed" && signedOut(turn.error ?? "") && <ChooseHere />}
       {!arriving && turn.status === "stopped" && <div className="turn-note">{t("Stopped.")}</div>}
-      {!arriving && turn.drawn && <div className="turn-note">{drawnFrom(turn.drawn)}</div>}
       {corrected !== undefined && <div className="turn-note corrected">{t("Corrected in the answer to {0}.", corrected)}</div>}
     </div>
   );

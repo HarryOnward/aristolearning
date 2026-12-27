@@ -297,6 +297,8 @@ export interface AppApi {
   outside: {
     /** Opens a painting's page at the museum it is in, in the reader's own browser. Rejects any other address. */
     open(address: string): Promise<void>;
+    /** Opens an address that a page of a document links to, in the reader's own browser. Rejects one that the page does not link to. */
+    follow(id: string, page: number, address: string): Promise<void>;
     /** Puts text on the system's clipboard. */
     copy(text: string): Promise<void>;
     /** Shows the file that was exported last where it lies, in the system's own window of files. */
@@ -400,6 +402,7 @@ export const CHANNELS = [
   "reading:summary",
   "reading:savePicture",
   "outside:open",
+  "outside:follow",
   "outside:copy",
   "outside:showSaved",
 ] as const;

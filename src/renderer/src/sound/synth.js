@@ -1,6 +1,7 @@
 /*
- * Every sound here is worked out by the program; there are no recordings.
- * Weather is made event by event (drops, bubbles, crackles) over shaped noise, as loops whose end runs into their
+ * Every sound here is worked out by the program, but for the rain: that is a recording, which is only made lighter or
+ * heavier here.
+ * Weather is made event by event (bubbles, crackles) over shaped noise, as loops whose end runs into their
  * beginning. Instruments are models of a string and a body, one note at a time, and a score that never repeats
  * gives them their notes; all of them read the same chords, so any of them can be put with any other.
  */
@@ -119,25 +120,6 @@ const past = (t) => Math.max(0, 2 * t - 1);
 const few = (rand, power) => rand() ** power;
 
 const beds = {
-  rain: { rate: 44100, seconds: 32, make(n, rate, rand, t) {
-    const side = () => {
-      const p = pink(rand), hp = filter("hp", by(t, 900, 500, 200), 0.6, rate), lp = filter("lp", by(t, 8000, 6500, 7500), 0.5, rate), much = by(t, 0.22, 1, 1.7), slow = wander(rand, n, rate, 0.05, 0.3);
-      return round(n, rate, (i) => lp(hp(p())) * much * (0.8 + 0.3 * slow(i)));
-    };
-    const L = side(), R = side(), secs = n / rate;
-    for (let k = 0; k < secs * by(t, 110, 420, 900); k++) {
-      const bp = filter("bp", 1800 + 5200 * rand(), 1.5, rate), d = rate * (0.0007 + 0.002 * rand()), a = 0.02 + 0.5 * few(rand, 5);
-      lay(L, R, Math.floor(rand() * n), rand() * 2 - 1, Math.floor(d * 6), (i) => bp(rand() * 2 - 1) * Math.exp(-i / d) * a);
-    }
-    // The near ones, on the sill: each has a little body of its own.
-    for (let k = 0; k < secs * by(t, 7, 9, 24); k++) {
-      const f = 420 + 1300 * few(rand, 1.6), d = rate * (0.006 + 0.012 * rand()), a = 0.03 + 0.22 * few(rand, 3);
-      lay(L, R, Math.floor(rand() * n), rand() * 1.6 - 0.8, Math.floor(d * 6), (i) =>
-        (Math.sin((TAU * f * i) / rate) * Math.min(1, i / 20) + (i < 40 ? (rand() - 0.5) * 0.9 : 0)) * Math.exp(-i / d) * a);
-    }
-    return [L, R];
-  } },
-
   stream: { rate: 44100, seconds: 38, make(n, rate, rand, t) {
     const side = () => {
       const p = pink(rand), hp = filter("hp", 220, 0.6, rate), lp = filter("lp", by(t, 1000, 1300, 2700), 0.5, rate), much = by(t, 0.05, 0.16, 0.6), slow = wander(rand, n, rate, 0.1, 0.8);
@@ -181,14 +163,21 @@ const beds = {
     };
     const make = (side) => {
       const p = pink(rand), q = pink(rand), s = pink(rand);
-      const deep = filter("bp", 130, 0.45, rate), body = filter("lp", 900, 0.5, rate), bodyHp = filter("hp", 160, 0.6, rate);
-      const hiss = filter("hp", 1800, 0.6, rate), hissLp = filter("lp", 7500, 0.5, rate), grain = filter("lp", 45, 0.6, rate);
+      // The deep part ends under 400 Hz: by its first filter alone a tenth of its noise came through at 4 kHz, all the time.
+      const deep = filter("bp", 130, 0.45, rate), deepLp = filter("lp", 380, 0.6, rate), body = filter("lp", 900, 0.5, rate), bodyHp = filter("hp", 160, 0.6, rate);
+      const hiss = filter("hp", 1800, 0.6, rate), hissLp = filter("lp", 7500, 0.5, rate), drift = filter("lp", 5, 0.6, rate);
       const swell = shape(2.6, 1.6, -0.6, side), crash = shape(0.9, 1.5, 0.2, side), wash = shape(1.2, 2.6, 1.7, -side);
       return round(n, rate, (i) => {
-        const c = crash(i);
-        if ((i & 63) === 0) body.set(500 + by(t, 1200, 2600, 4300) * Math.min(1, c));
-        const fizz = 0.75 + 5 * grain(rand() * 2 - 1);
-        return deep(p()) * (by(t, 0.65, 0.5, 0.35) + 1.15 * swell(i)) + body(bodyHp(q())) * (0.13 + by(t, 0.3, 0.8, 1.4) * c) + hissLp(hiss(s())) * fizz * (0.1 + by(t, 0.35, 0.6, 1) * wash(i));
+        const c = crash(i), w = wash(i);
+        if ((i & 63) === 0) {
+          body.set(500 + by(t, 1200, 2600, 4300) * Math.min(1, c));
+          // The hiss is the water running back, and it darkens as the water thins out.
+          hissLp.set(2000 + 5500 * Math.min(1, w));
+        }
+        // Its level drifts slowly, as water moves: changed tens of times a second, it is heard to flutter.
+        const live = 1 + 10 * drift(rand() * 2 - 1);
+        // Between two waves next to none of it is left. A hiss that stands is taken for the hiss of a loudspeaker.
+        return deepLp(deep(p())) * (by(t, 0.65, 0.5, 0.35) + 1.15 * swell(i)) + body(bodyHp(q())) * (0.13 + by(t, 0.3, 0.8, 1.4) * c) + hissLp(hiss(s())) * live * (0.01 + by(t, 0.35, 0.6, 1) * w);
       });
     };
     return [make(-1), make(1)];
@@ -376,6 +365,47 @@ const beds = {
 export function bed(name, t = 0.5, seed = 7) {
   const b = beds[name], n = Math.floor(b.rate * b.seconds);
   return { rate: b.rate, ch: even(b.make(n, b.rate, dice(seed), t), b.rate, b.loud ?? -27) };
+}
+
+/**
+ * The sounds that are recordings, and where each loop lies in its file: after `lead` seconds, for `seconds`. What comes
+ * before it there is its own end, and after it as much of its beginning, so that whatever a decoder leaves in front of
+ * a file or takes off it, what is cut out at this place comes round. scripts/make-rain.mjs makes the file by these.
+ */
+export const LOOPS = { rain: { lead: 0.5, seconds: 60 } };
+
+/** Something that comes round already, `n` long, through filters that have heard its end before its beginning. */
+function through(n, rate, next) {
+  const out = new Float32Array(n);
+  for (let i = -Math.floor(rate * 0.3); i < 0; i++) next(i);
+  for (let i = 0; i < n; i++) out[i] = next(i);
+  return out;
+}
+
+/** What is made of each recording along its slider. `at(side, i)` is the recording, which comes round. */
+const recordings = {
+  rain(at, n, rate, t) {
+    // Towards a drizzle it is the same rain from further off: less arrives of what is high in it, and of what is deep.
+    const far = Math.max(0, 1 - 2 * t);
+    // Towards a downpour it is more rain: that of two other moments falls with it, one of them with its sides changed
+    // about, since the nearest drops were all on one side of the microphones. And it is deeper.
+    const more = past(t), second = Math.floor(n * 0.382), third = Math.floor(n * 0.691);
+    return [0, 1].map((side) => {
+      const lp = filter("lp", 2200, 0.5, rate), hp = filter("hp", 250, 0.5, rate), deep = filter("hs", 300, 0.7, rate, -4 * more);
+      return through(n, rate, (i) => {
+        let x = at(side, i);
+        if (far) x += far * (lp(hp(x)) - x);
+        if (more) x = deep(x + more * (at(1 - side, i + second) + at(side, i + third)));
+        return x;
+      });
+    });
+  },
+};
+
+/** One loop that is a recording, as its two sides, made to be as `t` says. In the middle it is the recording itself. */
+export function recorded(name, from, t = 0.5) {
+  const n = from.ch[0].length, at = (side, i) => from.ch[side][((i % n) + n) % n];
+  return { rate: from.rate, ch: even(recordings[name](at, n, from.rate, t), from.rate, -27) };
 }
 
 export const RATE = 44100;

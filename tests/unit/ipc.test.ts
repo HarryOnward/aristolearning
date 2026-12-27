@@ -11,6 +11,7 @@ import { DAILY } from "../../src/shared/daily";
 import { ASK_UPDATE, MAP_UPDATE, type Channel, type Reply, type SpeechProgress, type SpeechStatus, type Update } from "../../src/shared/api";
 import type { AddOutcome, AskUpdate, CollectionSummary, CollectionView, DocRecord, MapUpdate, DocSummary, TopicsView } from "../../src/shared/types";
 import type { ReadingSummary } from "../../src/shared/readings";
+import { pdfWithLinks } from "./helpers/documents";
 
 const fx = (name: string) => join(import.meta.dirname, "..", "fixtures", name);
 
@@ -222,6 +223,20 @@ describe("the app's services", () => {
     expect(host.opened).toEqual(["https://www.metmuseum.org/art/collection/search/45434"]);
     for (const other of ["http://www.metmuseum.org/art/collection/search/45434", "https://example.com/", "https://www.metmuseum.org.example.com/", "file:///etc/hosts", "not an address", 7])
       expect(await call("outside:open", other)).toEqual({ ok: false, error: "The app does not open that address." });
+    expect(host.opened).toHaveLength(1);
+  });
+
+  it("opens an address that a page of a document links to outside the app, and no address that it does not", async () => {
+    await start(join(tmp, "lib"));
+    host.pdf = join(tmp, "linked.pdf");
+    await writeFile(host.pdf, pdfWithLinks([{ rect: [85, 480, 127, 510], to: "https://example.org/a#:~:text=salt" }, { rect: [200, 300, 240, 312], to: "mailto:someone@example.org" }, { rect: [200, 100, 240, 112], to: "file:///etc/hosts" }]));
+    const { id } = await value<DocSummary>("library:add");
+    await value("outside:follow", id, 1, "https://example.org/a#:~:text=salt");
+    expect(host.opened).toEqual(["https://example.org/a#:~:text=salt"]);
+    // Not what the page does not link to, what is on no page of it, or what leads anywhere but out to the web; and of no document but one in the library.
+    for (const [of, page, address] of [[id, 1, "https://example.org/b"], [id, 1, "https://example.org/a"], [id, 2, "https://example.org/a#:~:text=salt"], [id, "1", "https://example.org/a#:~:text=salt"], [id, 1, "mailto:someone@example.org"], [id, 1, "file:///etc/hosts"], [id, 1, 7]] as const)
+      expect(await call("outside:follow", of, page, address), `${page} ${address}`).toEqual({ ok: false, error: "The app does not open that address." });
+    expect((await call("outside:follow", "../elsewhere", 1, "https://example.org/a#:~:text=salt")).ok).toBe(false);
     expect(host.opened).toHaveLength(1);
   });
 

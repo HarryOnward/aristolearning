@@ -27,6 +27,19 @@ const listenIn = `(() => {
     ear.getFloatTimeDomainData(x);
     return Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
   }));
+  // How far the loudest instant of some seconds stands over their level.
+  window.standsOut = async (seconds) => {
+    let most = 0, sum = 0, count = 0;
+    for (const until = performance.now() + seconds * 1000; performance.now() < until; await new Promise((r) => setTimeout(r, 100))) {
+      for (const ear of ears) {
+        if (ear.context.state !== "running") continue;
+        const x = new Float32Array(ear.fftSize);
+        ear.getFloatTimeDomainData(x);
+        for (const v of x) { most = Math.max(most, Math.abs(v)); sum += v * v; count++; }
+      }
+    }
+    return most / Math.sqrt(sum / count);
+  };
 })()`;
 /** The loudest it is over a second, so that a pause between two notes is not taken for silence. */
 const loudest = () =>
@@ -159,6 +172,17 @@ test("a recording plays from the app's own files, and Shift goes to the next", a
   await expect(win.getByText("Bach, Prelude in C major")).toBeVisible();
   await win.waitForTimeout(1200);
   expect(await loudest()).toBeGreaterThan(0.003);
+  await expect(win.getByRole("alert")).toHaveCount(0);
+});
+
+test("the rain is a recording of rain, from the app's own files: alone it is heard, with drops that stand well out of it", async () => {
+  await button().click();
+  const strip = (await win.getByRole("slider", { name: "Rain", exact: true }).boundingBox())!;
+  await win.mouse.click(strip.x + strip.width * 0.6, strip.y + strip.height / 2);
+  await expect.poll(loudest, { timeout: 15_000 }).toBeGreaterThan(0.003);
+  await win.waitForTimeout(2500); // It has come in.
+  // Rain that is worked out is even: nothing in it stands five times over its level. Drops near a microphone stand ten times over it.
+  expect(await win.evaluate<number>("window.standsOut(6)")).toBeGreaterThan(7);
   await expect(win.getByRole("alert")).toHaveCount(0);
 });
 

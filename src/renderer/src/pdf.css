@@ -258,6 +258,12 @@ body.resizing * {
   user-select: none;
 }
 
+/* A link out to the web is under the pointer (see PdfView): there the page is pressed, not written on. */
+.pdf .page[data-link],
+.pdf .page[data-link] .textLayer :is(span, br) {
+  cursor: pointer;
+}
+
 /* The words of a line overlap a little: laid on in full, and the whole made pale, they show no seams. */
 .textLayer ::selection {
   background: rgb(242 187 22 / 99%);

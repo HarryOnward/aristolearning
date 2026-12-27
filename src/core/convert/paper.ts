@@ -1,15 +1,22 @@
+import { INK, PRINT, SHEET } from "../../shared/sheet";
 import { escapeHtml } from "./open-file";
 
 /**
- * How a text that has no pages of its own is set. The page is the size of a book's, so that its print is of a
- * good size beside the questions. Ligatures are off because they are read back from the PDF as one character.
+ * How a text that has no pages of its own is set. The page is the size of a book's, and its print is large for it:
+ * how wide such a page is shown follows from the two (see sheet.ts), so that the print is of a size to read in
+ * beside the questions. Ligatures are off because they are read back from the PDF as one character.
  * Chinese is set in a sans serif: the system's Songti has one shape for 口 and a radical that stands for 又, so
  * what is read back is the wrong character.
+ *
+ * A link is printed as the words around it are. It is the page that shows it which gives its words their colour
+ * (see LINK_INK): a text set long ago then has its links to be seen as much as one set today. The only links left
+ * in what is printed are those that lead out to the web (see the cleaner), which are the ones the reader can
+ * follow from the page.
  */
 const STYLE = `
-@page { size: 150mm 212mm; margin: 16mm 15mm 18mm; }
-body { margin: 0; color: #1b1c20; font: 11.5pt/1.6 "New York", "Iowan Old Style", Charter, Georgia, "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", serif; font-variant-ligatures: none; overflow-wrap: anywhere; }
-body.han { font-family: "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; font-size: 11pt; line-height: 1.8; }
+@page { size: ${SHEET.width}mm ${SHEET.height}mm; margin: 16mm 15mm 18mm; }
+body { margin: 0; color: ${INK}; font: ${PRINT.usual}pt/1.6 "New York", "Iowan Old Style", Charter, Georgia, "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", serif; font-variant-ligatures: none; overflow-wrap: anywhere; }
+body.han { font-family: "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; font-size: ${PRINT.han}pt; line-height: 1.8; }
 h1, h2, h3, h4, h5, h6 { margin: 18pt 0 6pt; font: 600 12pt/1.35 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; break-after: avoid; }
 h1 { margin: 0 0 12pt; font-family: "New York", "Iowan Old Style", Charter, Georgia, "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", serif; font-size: 22pt; font-weight: 600; line-height: 1.22; text-wrap: balance; }
 h2 { font-size: 15pt; } h3 { font-size: 13pt; }

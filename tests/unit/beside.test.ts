@@ -99,6 +99,22 @@ describe("the page and the margin beside it", () => {
     expect([arrange(1440, null, 1, 1.1).page, arrange(2560, null, 1, 1.1).page]).toEqual([950, 1012]);
   });
 
+  it("keeps a page of large print to its own widest in a window of any width, and makes it smaller or larger from there as the reader says", () => {
+    for (const width of [1280, 1440, 1920, 2560]) {
+      const [any, large] = [arrange(width), arrange(width, null, 1, 1, 666)];
+      expect(large.page, String(width)).toBe(666);
+      // It stands in the middle as any page does, and what is opened beside it is as wide as beside any.
+      expect(Math.abs(large.left - (width - large.left - large.page)), String(width)).toBeLessThanOrEqual(1);
+      expect([large.slip, large.narrow, large.wide], String(width)).toEqual([any.slip, any.narrow, any.wide]);
+    }
+    // Where there is room for less than that, it has what any page has.
+    expect(arrange(1108, null, 1, 1, 666).page).toBe(arrange(1108).page);
+    // In a narrow window too, where a page is otherwise as wide as the window lets it be.
+    expect([arrange(1000).page, arrange(1000, null, 1, 1, 666).page]).toEqual([760, 666]);
+    expect(arrange(700, null, 1, 1, 666).page).toBe(arrange(700).page);
+    expect([arrange(1920, null, 0.8, 1, 666).page, arrange(1920, null, 1.2, 1, 666).page, arrange(1000, null, 1.1, 1, 666).page]).toEqual([532, 799, 732]);
+  });
+
   it("in a narrow window what is opened lies over the page as wide as the reader made it, and never beyond the window", () => {
     const usual = arrange(1000);
     expect(usual).toMatchObject({ narrow: true, slip: 560 });

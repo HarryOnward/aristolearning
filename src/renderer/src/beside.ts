@@ -59,17 +59,21 @@ export const translationWidth = (width: number, chosen: number | null = null): n
   return Math.max(CHOSEN.least, Math.min(Math.round(wanted), width - PANE));
 };
 
-/** Where the pages stand in a pane `width` wide, and what is beside them; `chosen` is the width the reader gave to what is opened there, `size` how large they want the page, 1 being as usual, and `print` how much more a page of small print is given. */
-export function arrange(width: number, chosen: number | null = null, size = 1, print = 1): Arrangement {
+/**
+ * Where the pages stand in a pane `width` wide, and what is beside them; `chosen` is the width the reader gave to what is opened there,
+ * `size` how large they want the page, 1 being as usual, `print` how much more a page of small print is given, and `widest` how wide
+ * a page is at its usual size at most: less than any page may be for one whose print is large.
+ */
+export function arrange(width: number, chosen: number | null = null, size = 1, print = 1, widest = MAX_PAGE): Arrangement {
   const usual = usualSlip(width);
-  const plainly = Math.min(MAX_PAGE, Math.max(MIN_PAGE, width * 0.6));
+  const plainly = Math.min(widest, Math.max(MIN_PAGE, width * 0.6));
   // Small print is given more, as long as what is opened beside it keeps its usual width.
   const wanted = Math.max(plainly, Math.min(plainly * print, width - usual - 2 * GUTTER)) * size;
   const small = width - usual - 2 * GUTTER < MIN_PAGE;
   // A page the reader has made larger comes before the question beside it: that gets narrower, and in the end lies over the page.
   if (small || (size > 1 && width - wanted - 2 * GUTTER < CHOSEN.least)) {
     const room = width - GUTTER - TAB;
-    const page = Math.max(240, Math.floor(Math.min(small ? Math.min(NARROW_PAGE, room) * size : wanted, room)));
+    const page = Math.max(240, Math.floor(Math.min(small ? Math.min(NARROW_PAGE, widest, room) * size : wanted, room)));
     const left = Math.max(GUTTER, Math.floor((width - TAB - page) / 2));
     // What lies over the page is as wide as the reader made it too, and never reaches out of the window on the other side.
     const slip = chosen === null ? Math.min(Math.max(page, Math.min(NARROW_PAGE, room)), SLIP.most) : Math.min(Math.round(Math.max(CHOSEN.least, Math.min(chosen, CHOSEN.most))), left + page + REACH - GUTTER);

@@ -1,5 +1,4 @@
 import { t } from "../shared/i18n";
-import { drawnBriefly, drawnFrom } from "../shared/drawn";
 import { closed, marks } from "../shared/answer";
 import { askings, briefly, correctedBy, isLong, levelNames, ownAnswer, type Asking } from "../shared/map";
 import { asWritten, noTags } from "./markdown";
@@ -73,7 +72,6 @@ function answered({ id, turn }: Asking, fixes: Fixes): Block[] {
   return [
     { is: "text", text: turn.answer.trim() },
     ...(turn.status === "done" ? [] : [{ is: "aside" as const, text: t("Stopped before the answer was complete.") }]),
-    ...(turn.drawn ? [{ is: "aside" as const, text: drawnFrom(turn.drawn) }] : []),
     ...(by ? [{ is: "aside" as const, text: correction(by) }] : []),
     ...(turn.said ? [{ is: "text" as const, label: t("In your own words:"), text: turn.said, own: true as const }] : []),
     ...(turn.said && turn.remark && (turn.remark.is !== "fits" || turn.remark.yours) ? [{ is: "text" as const, label: t("Beside the answer:"), text: turn.remark.is === "fits" ? turn.remark.yours! : turn.remark.text }] : []),
@@ -88,7 +86,7 @@ const inShort = (entries: Entry[], fixes: Fixes): Short[] =>
     const said = ownAnswer(turn);
     const own = said && turn.mine?.gist ? `${closed(said)} ${turn.mine.gist}` : (said ?? turn.mine?.gist);
     const question = oneLine(briefly(turn));
-    return { question: isLong(question) && question.length > LONGEST ? `${question.slice(0, LONGEST).trimEnd()}…` : question, answer: `${oneLine(own || inBrief(turn))}${!own && turn.drawn ? ` (${drawnBriefly(turn.drawn)})` : ""}`, own: Boolean(own), fixed: fixes(id), note: [turn.mine?.note, ...again.flatMap(({ turn: { mine } }) => [mine?.gist, mine?.note])].filter(Boolean).join("\n"), under: inShort(under, fixes) };
+    return { question: isLong(question) && question.length > LONGEST ? `${question.slice(0, LONGEST).trimEnd()}…` : question, answer: oneLine(own || inBrief(turn)), own: Boolean(own), fixed: fixes(id), note: [turn.mine?.note, ...again.flatMap(({ turn: { mine } }) => [mine?.gist, mine?.note])].filter(Boolean).join("\n"), under: inShort(under, fixes) };
   });
 
 const found = (f: Finding): string => (f.is === "clear" ? t("Explained: {0}", f.title) : f.is === "differs" ? t('Differs from the text: {0}. You said "{1}"{2}; p. {3}: "{4}"', f.title, f.said, f.why ? `${t(". ")}${f.why.replace(/[.。]$/u, "")}` : "", f.page, f.text) : f.is === "parts" ? `${t("Own view: {0}", f.title)}${f.open ? t(". Still to show: {0}", f.open) : ""}` : t("Missing: {0}. {1}", f.title, f.missing));

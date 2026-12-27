@@ -44,6 +44,19 @@ const shot = async (win: Page, name: string) => {
 /** How wide the column is in a window that wide, as the design has it: 29% of it, from 440 to 600, the pages keeping 660. */
 const column = (window: number) => Math.max(340, Math.min(Math.round(Math.min(600, Math.max(440, window * 0.29))), window - 660));
 const pane = (win: Page) => win.evaluate<number>("document.querySelector('.pdf').clientWidth");
+/**
+ * The reader makes the pages larger. A page the app has set is, at its usual size, hardly taller than the window opens:
+ * made larger, the last passage of the essay's first page is further down than the window shows.
+ */
+const enlarge = async (win: Page) => {
+  const was = await pageWidth(win);
+  await win.getByRole("button", { name: "Text size" }).click();
+  for (let n = 0; n < 2; n++) await win.getByRole("button", { name: "Larger" }).click();
+  await expect(win.locator(".text-size .now")).toHaveText("120%");
+  await win.keyboard.press("Escape");
+  await expect.poll(async () => (await pageWidth(win)) > was).toBe(true);
+  await win.waitForTimeout(600); // The pages are drawn anew once their width has settled.
+};
 const pageWidth = async (win: Page) => (await win.locator('[data-page="1"]').boundingBox())!.width;
 /** The pages kept of the library's documents in a language, each file as it is written. */
 const keptIn = async (library: string, language: string): Promise<string[]> => {
@@ -198,6 +211,7 @@ test("the column follows the page being read, and reads on with Next page", asyn
 
 test("a block and the passage it translates show each other, and bring each other before the reader", async () => {
   const { app, win } = await open();
+  await enlarge(win);
   await win.getByRole("button", { name: "Translate", exact: true }).click();
   const sheet = win.locator("aside.translation");
   const words = sheet.locator(".words");
@@ -290,6 +304,7 @@ test("a block and the passage it translates show each other, and bring each othe
 
 test("words selected in the translation are asked about as the passage they translate, which is brought before the reader", async () => {
   const { app, win, size } = await open();
+  await enlarge(win);
   const problems: string[] = [];
   win.on("pageerror", (e) => problems.push(e.message));
   await win.getByRole("button", { name: "Translate", exact: true }).click();
@@ -872,9 +887,12 @@ const going = (win: Page) =>
     return { duration: timing.duration, easing: timing.easing !== "linear" ? timing.easing : a.effect.getKeyframes()[0].easing };
   })`);
 
+/** A window in which the column leaves the essay's pages less than their own width. */
+const NARROWER = 1100;
+
 test("the pages go over to their new place when the column comes and goes, as they do for the notebook, and are simply there for a reader who wants less motion", async () => {
   const { app, win, size } = await open();
-  // Wide enough for the pages to be both moved and made narrower by the column.
+  // Wide enough for the notebook to move the pages over.
   await size(1512, 945);
   await expect.poll(() => win.evaluate<number>("innerWidth")).toBe(1512);
   const translate = win.getByRole("button", { name: "Translate", exact: true });
@@ -890,6 +908,9 @@ test("the pages go over to their new place when the column comes and goes, as th
   expect(forNotebook).toHaveLength(1);
   await notebook.click();
   await expect(win.locator("aside.leaf")).toHaveCount(0);
+  // And narrow enough for the pages to be both moved and made narrower by the column: a page the app has set keeps its width wherever there is room for it.
+  await size(NARROWER, 945);
+  await expect.poll(() => win.evaluate<number>("innerWidth")).toBe(NARROWER);
   await win.waitForTimeout(600);
 
   /** The frames from the one in which the sheet came or went: the one before it, that one, the last, and those in which the page is on its way. */
@@ -924,7 +945,7 @@ test("the pages go over to their new place when the column comes and goes, as th
   for (const f of came.rest) expect(Math.abs(f.line - came.before.line)).toBeLessThan(4);
   // For as long as for the notebook, and slowing as there.
   expect(coming.how).toEqual(forNotebook);
-  await expect.poll(() => pane(win)).toBe(await win.evaluate<number>("document.querySelector('.reader').clientWidth - 10") - column(1512));
+  await expect.poll(() => pane(win)).toBe(await win.evaluate<number>("document.querySelector('.reader').clientWidth - 10") - column(NARROWER));
 
   // And goes, by the button in its corner.
   const leaving = await press(sheet.getByRole("button", { name: "Close", exact: true }));

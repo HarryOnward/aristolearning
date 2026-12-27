@@ -148,6 +148,7 @@ export function stubApp() {
     },
     outside: {
       open: vi.fn<AppApi["outside"]["open"]>(async () => {}),
+      follow: vi.fn<AppApi["outside"]["follow"]>(async () => {}),
       copy: vi.fn<AppApi["outside"]["copy"]>(async () => {}),
       showSaved: vi.fn<AppApi["outside"]["showSaved"]>(async () => {}),
     },

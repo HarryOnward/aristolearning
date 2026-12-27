@@ -1203,12 +1203,15 @@ describe("suggested questions", () => {
     at.mockRestore();
   });
 
-  it("says under an answer about a long document how much of it the answer was drawn from", () => {
-    render(<TurnView turn={turn({ question: "Is it anywhere?", answer: "Nowhere.", drawn: { pages: "1 to 24 and 145 to 156", count: 36, of: 210 } })} arriving={false} collection={undefined} />);
-    expect(screen.getByText("Answered from 36 of the 210 pages: 1 to 24 and 145 to 156.")).toBeTruthy();
-    cleanup();
-    render(<TurnView turn={turn({ question: "Is it anywhere?", answer: "Nowhere.", drawn: { pages: "1 to 210", count: 210, of: 210 } })} arriving={false} collection={undefined} />);
-    expect(screen.getByText("Answered from all 210 pages.")).toBeTruthy();
+  it("says nothing under an answer of how much of a long document the AI had before it", () => {
+    // Which pages the app handed over is how it works, and nothing the reader has to know: an answer that speaks of more than it read says so itself.
+    for (const drawn of [{ pages: "1 to 24 and 145 to 156", count: 36, of: 210 }, { pages: "1 to 210", count: 210, of: 210 }]) {
+      const { container } = render(<TurnView turn={turn({ question: "Is it anywhere?", answer: "Nowhere.", drawn })} arriving={false} collection={undefined} />);
+      expect(container.textContent).toContain("Nowhere.");
+      expect(container.textContent).not.toContain("pages");
+      expect(container.textContent).not.toContain("210");
+      cleanup();
+    }
   });
 
   it("sets off an answer's first paragraph, but not where it is the first of several things alike", () => {

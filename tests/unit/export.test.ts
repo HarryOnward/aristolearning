@@ -134,12 +134,19 @@ Read for the cycle.
   it("says where an answer was broken off, and shortens one that was never put in short", () => {
     const rec = { ...REC, notes: [], questions: [{ n: 1, anchor: null, turns: [turn("Why?", `${"word ".repeat(80)}`, 0, { status: "stopped" })] }] } satisfies DocRecord;
     expect(exportMarkdown(rec, "notes")).toContain("*Stopped before the answer was complete.*");
-    const long = { ...rec, questions: rec.questions.map((q) => ({ ...q, turns: q.turns.map((t) => ({ ...t, status: "done" as const, drawn: { pages: "1 to 24", count: 24, of: 210 } })) })) };
-    expect(exportMarkdown(long, "notes")).toContain("*Answered from 24 of the 210 pages: 1 to 24.*");
-    expect(exportMarkdown(long, "summary")).toContain("(from 24 of the 210 pages)");
     const line = exportMarkdown(rec, "summary").split("\n").find((l) => l.startsWith("- "))!;
     expect(line.length).toBeLessThan(230);
     expect(line.endsWith("…")).toBe(true);
+  });
+
+  it("leaves out how much of a long document the AI had before it when it answered", () => {
+    // That is how the app works, and no part of what the reader made of the document.
+    const rec = { ...REC, notes: [], questions: [{ n: 1, anchor: null, turns: [turn("Is it anywhere?", "Nowhere.", 0, { drawn: { pages: "1 to 24", count: 24, of: 210 } })] }] } satisfies DocRecord;
+    for (const kind of ["notes", "summary"] as const) {
+      expect(exportMarkdown(rec, kind)).toContain("Nowhere.");
+      expect(exportMarkdown(rec, kind)).not.toContain("210");
+      expect(exportMarkdown(rec, kind)).not.toMatch(/\bpages\b/);
+    }
   });
 
   it("writes the same as a page to print, on which nothing can run and nothing is taken for markup", () => {

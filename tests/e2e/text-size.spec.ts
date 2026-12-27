@@ -75,3 +75,35 @@ test("the text of a page the app has set is made smaller, and what is marked on 
   await expect.poll(async () => Math.abs((await width()) / usual - 0.9) < 0.01).toBe(true);
   await app.close();
 });
+
+test("the print of a page the app has set is of the size an article is read in, however wide the window is", async () => {
+  const [library, from] = [await tempDir("reading-lib-"), await tempDir("reading-src-")];
+  const file = join(from, "essay.md");
+  await writeFile(file, `# On reading\n\n${Array.from({ length: 12 }, (_, n) => `Paragraph ${n + 1} says that a reader who asks better questions remembers more of what was read, and for longer.`).join("\n\n")}\n`);
+  const app = await launch(await tempDir("reading-user-"), { READING_APP_LIBRARY: library, READING_APP_PICK: file });
+  const win = await app.firstWindow();
+  await win.getByRole("button", { name: "Add file" }).click();
+  await win.locator("button.doc").first().click();
+  const words = win.locator(".textLayer span", { hasText: "Paragraph 3 says" }).first();
+  await expect(words).toBeVisible({ timeout: 20_000 });
+  /** The size the words are laid over the page in, which is the size they are drawn in. (As text, run in the page: this file is compiled without the browser's types.) */
+  const print = () => win.evaluate(`parseFloat(getComputedStyle([...document.querySelectorAll(".textLayer span")].find((span) => span.textContent.includes("Paragraph 3 says"))).fontSize)`) as Promise<number>;
+  const wide = () => win.evaluate<number>("innerWidth");
+  const resize = (width: number) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0]!.setContentSize(to, 860), width);
+
+  // As the window opens, and with room to spare: as wide as the screen the test runs on lets it be.
+  expect(await wide()).toBeGreaterThanOrEqual(1200);
+  expect(Math.abs((await print()) - 18)).toBeLessThan(0.5);
+  await resize(1700);
+  await win.waitForTimeout(600); // The pages are drawn anew once their width has settled.
+  expect(await wide()).toBeGreaterThanOrEqual(1200);
+  expect(Math.abs((await print()) - 18)).toBeLessThan(0.5);
+  // In the narrowest window there is, the page has less than that, and its print is smaller with it, as on any page.
+  await resize(720);
+  await expect.poll(wide).toBe(720);
+  await win.waitForTimeout(600);
+  const less = await print();
+  expect(less).toBeLessThan(17.6);
+  expect(less).toBeGreaterThan(16.5);
+  await app.close();
+});

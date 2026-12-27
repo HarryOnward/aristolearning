@@ -77,7 +77,11 @@ export interface Mine {
   note?: string;
 }
 
-/** Of a document too long to be sent whole: the pages the AI had before it when it answered, as they are said ("1 to 24 and 145"), how many they are, and how many there are. */
+/**
+ * Of a document too long to be sent whole: the pages the AI had before it when it answered, as they are said ("1 to 24 and 145"), how many
+ * they are, and how many there are. It is kept for the AI, which is told of it when a later question follows on the answer. The reader is
+ * not shown it: an answer that speaks of more than it read says so itself.
+ */
 export interface Drawn {
   pages: string;
   count: number;

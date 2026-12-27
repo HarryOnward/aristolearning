@@ -18,6 +18,7 @@ import { TidyService } from "../core/tidy";
 import { Importer } from "../core/convert/importer";
 import type { Press } from "../core/convert/press";
 import { Library } from "../core/library";
+import { linksOn } from "../core/pdf-text";
 import type { SigningIn } from "../core/providers/sign-in";
 import type { Provider } from "../core/providers/types";
 import { loadRecord, locked } from "../core/record";
@@ -684,6 +685,13 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       const page = museumPage(address) ?? Object.values(opts.providers).find((p) => p.home === address)?.home;
       if (!page) throw new Error("The app does not open that address.");
       await host.openOutside(page);
+    },
+    // Nor is the page taken at its word that a document links to an address: the document is read here, and only
+    // what that page of it does link to, out on the web, is opened.
+    "outside:follow": async (id, page, address) => {
+      const links = typeof page === "number" && typeof address === "string" ? await linksOn(join(library().dir(String(id)), "source.pdf"), page) : [];
+      if (!links.some((l) => l.url === address)) throw new Error("The app does not open that address.");
+      await host.openOutside(address as string);
     },
     "outside:copy": async (text) => {
       if (typeof text !== "string") throw new Error("That is not something that can be copied.");

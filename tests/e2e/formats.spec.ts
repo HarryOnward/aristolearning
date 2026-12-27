@@ -3,7 +3,8 @@ import { createServer, type Server } from "node:http";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
-import { PNG, docx, epub } from "../unit/helpers/documents";
+import { INK, LINK_INK } from "../../src/shared/sheet";
+import { PNG, docx, epub, plate } from "../unit/helpers/documents";
 import { launch, tempDir } from "./helpers";
 
 let app: ElectronApplication;
@@ -52,8 +53,8 @@ test.afterEach(async () => {
   site.close();
 });
 
-async function start(pick?: string): Promise<void> {
-  app = await launch(await tempDir("reading-user-"), { READING_APP_LIBRARY: library, READING_APP_PROVIDER: "fake", ...(pick ? { READING_APP_PICK: pick } : {}) });
+async function start(pick?: string, env: Record<string, string> = {}): Promise<void> {
+  app = await launch(await tempDir("reading-user-"), { READING_APP_LIBRARY: library, READING_APP_PROVIDER: "fake", ...(pick ? { READING_APP_PICK: pick } : {}), ...env });
   win = await app.firstWindow();
 }
 async function addLink(address: string): Promise<void> {
@@ -146,3 +147,120 @@ for (const [name, data, words] of [
     expect(asked).toEqual([]);
   });
 }
+
+test("a link in a Markdown file is seen as one on the page, and a click on it opens its address in the reader's own browser", async () => {
+  const dir = await tempDir("reading-file-");
+  const [address, pictured] = ["https://example.org/salt/#:~:text=Salt%20keeps", "https://example.org/plate"];
+  await writeFile(join(dir, "linked.md"), `# Notes on Salt\n\nAs [the old account](${address}) has it, salt can cure a ham.\n\n[![A plate](plate.png)](${pictured})\n\n${SENTENCE.repeat(3)}\n`);
+  await writeFile(join(dir, "plate.png"), plate(60, 20));
+  const outside = join(await tempDir("reading-out-"), "opened.txt");
+  await start(join(dir, "linked.md"), { READING_APP_OUTSIDE: outside });
+  await win.getByRole("button", { name: "Add file" }).click();
+  await win.locator("button.doc").first().click({ timeout: 20_000 });
+  const sheet = win.locator('[data-page="1"]');
+  await expect(sheet.locator(".textLayer").getByText("the old account").first()).toBeVisible();
+
+  /** Where words stand in the window. (As text, run in the page: this file is compiled without the browser's types.) */
+  const boxOf = (words: string) =>
+    win.evaluate(`(() => {
+      for (const span of document.querySelectorAll('[data-page="1"] .textLayer span')) {
+        const text = span.firstChild;
+        const at = text && text.nodeType === 3 ? text.data.indexOf(${JSON.stringify(words)}) : -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + ${words.length});
+        const r = range.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }
+      return null;
+    })()`) as Promise<{ x: number; y: number; width: number; height: number } | null>;
+  /** The page's picture, read where it stands in the window. (As text too.) */
+  const READ = `const canvas = document.querySelector('[data-page="1"] canvas'); const c = canvas.getBoundingClientRect(); const k = canvas.width / c.width;`;
+  /** The ink of words: the darkest place of the page's picture where they stand, as its red, green and blue. */
+  const inkOf = (box: { x: number; y: number; width: number; height: number }) =>
+    win.evaluate(`(() => {
+      ${READ}
+      const [left, top, wide, high] = [${box.x} - c.x, ${box.y} - c.y, ${box.width}, ${box.height}].map((n) => Math.round(n * k));
+      const { data } = canvas.getContext("2d").getImageData(left, top, wide, high);
+      let ink = [255, 255, 255];
+      for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < ink[0] + ink[1] + ink[2]) ink = [data[i], data[i + 1], data[i + 2]];
+      return ink;
+    })()`) as Promise<number[]>;
+  /** Where on the page's picture there is the colour of links, or what is as dark as the plate for further across than any letter is: the box that holds every such place, in the window. */
+  const where = (what: "the colour of links" | "the plate") =>
+    win.evaluate(`(() => {
+      ${READ}
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      let [x1, y1, x2, y2] = [Infinity, Infinity, -1, -1];
+      for (let y = 0; y < canvas.height; y++) {
+        let dark = 0;
+        for (let x = 0; x < canvas.width; x++) {
+          const i = (y * canvas.width + x) * 4;
+          const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+          dark = r + g + b < 120 ? dark + 1 : 0;
+          if (${what === "the plate"} ? dark >= 30 * k : b - r > 70) [x1, y1, x2, y2] = [Math.min(x1, x), Math.min(y1, y), Math.max(x2, x), Math.max(y2, y)];
+        }
+      }
+      return x2 < 0 ? null : { x: c.x + x1 / k, y: c.y + y1 / k, width: (x2 - x1 + 1) / k, height: (y2 - y1 + 1) / k };
+    })()`) as Promise<{ x: number; y: number; width: number; height: number } | null>;
+  const levels = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+  /**
+   * How far a colour is from an ink, in levels, at its worst. A letter narrower than a dot of the screen leaves the
+   * ink thinned by the paper there, so the ink thinned as much is what it is held against; where there is hardly
+   * any ink at all, it is as far off as can be.
+   */
+  const farFrom = (seen: number[], ink: number[]) => {
+    const share = (255 - seen[0]!) / (255 - ink[0]!);
+    return share < 0.5 ? Infinity : Math.max(...seen.map((n, i) => Math.abs(n - (255 - share * (255 - ink[i]!)))));
+  };
+  const [link, plain] = [(await boxOf("the old account"))!, (await boxOf("salt can cure"))!];
+  // The words of the link are in the colour of links, and the words beside them in the ink of the page. (Its picture is drawn a moment after its words are laid over it.)
+  await expect.poll(async () => farFrom(await inkOf(link), levels(LINK_INK))).toBeLessThan(8);
+  expect(farFrom(await inkOf(link), levels(INK))).toBeGreaterThan(40);
+  expect(farFrom(await inkOf(plain), levels(INK))).toBeLessThan(8);
+  // Nothing else on the page has that colour: not the picture that is a link too, which is as dark as it was made.
+  const coloured = (await where("the colour of links"))!;
+  expect(coloured.x).toBeGreaterThan(link.x - 6);
+  expect(coloured.y).toBeGreaterThan(link.y - 6);
+  expect(coloured.x + coloured.width).toBeLessThan(link.x + link.width + 6);
+  expect(coloured.y + coloured.height).toBeLessThan(link.y + link.height + 6);
+  const picture = (await where("the plate"))!;
+  expect(picture).not.toBeNull();
+  await win.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
+  await expect(sheet).toHaveAttribute("title", pictured);
+
+  // Pointed at, it shows that it can be pressed and where it leads; the words beside it are words.
+  const [on, off] = [{ x: link.x + link.width / 2, y: link.y + link.height / 2 }, { x: plain.x + plain.width / 2, y: plain.y + plain.height / 2 }];
+  const cursorAt = (at: { x: number; y: number }) => win.evaluate(`getComputedStyle(document.elementFromPoint(${at.x}, ${at.y})).cursor`) as Promise<string>;
+  await win.mouse.move(on.x, on.y);
+  await expect.poll(() => cursorAt(on)).toBe("pointer");
+  await expect(sheet).toHaveAttribute("title", address);
+  await win.mouse.move(off.x, off.y);
+  await expect.poll(() => cursorAt(off)).toBe("text");
+  await expect(sheet).not.toHaveAttribute("title");
+
+  // A second press takes the word, as anywhere on a page, and opens nothing.
+  const word = (await boxOf("old"))!;
+  await win.mouse.dblclick(word.x + word.width / 2, word.y + word.height / 2);
+  await expect.poll(() => win.evaluate("getSelection().toString()")).toBe("old");
+  await win.waitForTimeout(600);
+  expect(await readFile(outside, "utf8").catch(() => null)).toBeNull();
+  // A press beside it lets the word go, and opens nothing either.
+  await win.mouse.click(off.x, off.y);
+  await win.waitForTimeout(600);
+  expect(await readFile(outside, "utf8").catch(() => null)).toBeNull();
+
+  // Nor does a press of another button than the first, which follows a link nowhere.
+  for (const button of ["middle", "right"] as const) {
+    await win.mouse.click(on.x, on.y, { button });
+    await win.waitForTimeout(600);
+    expect(await readFile(outside, "utf8").catch(() => null), button).toBeNull();
+  }
+
+  await win.mouse.click(on.x, on.y);
+  await expect.poll(() => readFile(outside, "utf8").catch(() => null)).toBe(address);
+  // Nothing else of the window has changed: the app is where it was, and no other window was opened in it.
+  await expect(sheet.locator(".textLayer").getByText("the old account").first()).toBeVisible();
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+});

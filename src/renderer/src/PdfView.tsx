@@ -2,6 +2,8 @@ import { said, t } from "../../shared/i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { GlobalWorkerOptions, TextLayer, getDocument, type PDFDocumentProxy, type PDFPageProxy, type PageViewport } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { linkAt, linkWords, shownAddress, tintOf, webLinks, type Link, type Patch } from "../../shared/links";
+import { INK } from "../../shared/sheet";
 import { plain } from "../../shared/plain";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "../../shared/notes";
 import type { Anchor, Box, Place } from "../../shared/types";
@@ -52,14 +54,47 @@ interface Slot {
   destroy(): void;
 }
 
-/** One page: its canvas exists only while the page is near the viewport; its text layer, once built, stays. `scaleNow` is how much larger than in the file it is shown. */
-function makeSlot(page: PDFPageProxy, scaleNow: () => number, el: HTMLElement): Slot {
+/**
+ * One page: its canvas exists only while the page is near the viewport; its text layer, once built, stays. `scaleNow`
+ * is how much larger than in the file it is shown. `linked` is told its links out to the web, once. `tint`, where
+ * there is one, is laid over the words of those links on every drawing of the page, which gives them their colour.
+ */
+function makeSlot(page: PDFPageProxy, scaleNow: () => number, el: HTMLElement, linked: (links: Link[]) => void, tint: string | null = null): Slot {
   let canvas: HTMLCanvasElement | null = null;
   /** The drawing under way: it takes the place of `canvas` once it is whole. */
   let next: { canvas: HTMLCanvasElement; task: ReturnType<PDFPageProxy["render"]> } | null = null;
   let drawnAt = 0;
   let text: TextLayer | null = null;
   let lettered = false;
+  /** Where the words of the page's links lie, once that is known. */
+  let words: readonly Patch[] | null = null;
+  /** The drawings that are whole, and those of them whose links have their colour. */
+  const whole = new WeakSet<HTMLCanvasElement>();
+  const coloured = new WeakSet<HTMLCanvasElement>();
+
+  /**
+   * Gives the words of the links on a drawing their colour, once the drawing is whole and it is known where they
+   * lie. Until then the drawing is out of sight, so that the words are never seen in the ink they were printed in
+   * and then in another. Laid over as a screen, the colour is taken by the ink and leaves the paper as it was. It
+   * is laid once: a second time would make the colour paler.
+   */
+  const colour = (c: HTMLCanvasElement) => {
+    if (!tint || !words || !whole.has(c) || coloured.has(c)) return;
+    coloured.add(c);
+    const ctx = words.length ? c.getContext("2d") : null;
+    if (ctx) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "screen";
+      ctx.fillStyle = tint;
+      // One shape of all of them, filled once: where two runs of words meet, nothing is coloured twice.
+      ctx.beginPath();
+      for (const { x, y, w, h } of words) ctx.rect(x * c.width, y * c.height, w * c.width, h * c.height);
+      ctx.fill();
+      ctx.restore();
+    }
+    c.style.visibility = "";
+  };
 
   const empty = (c: HTMLCanvasElement) => {
     c.width = 0; // gives its memory back at once
@@ -76,6 +111,7 @@ function makeSlot(page: PDFPageProxy, scaleNow: () => number, el: HTMLElement): 
     const fresh = document.createElement("canvas");
     fresh.width = Math.floor(viewport.width * ratio);
     fresh.height = Math.floor(viewport.height * ratio);
+    if (tint) fresh.style.visibility = "hidden"; // until its links have their colour
     drawnAt = viewport.scale;
     if (!canvas) el.prepend((canvas = fresh));
     const task = page.render({ canvas: fresh, viewport, ...(ratio !== 1 ? { transform: [ratio, 0, 0, ratio, 0, 0] } : {}) });
@@ -84,6 +120,8 @@ function makeSlot(page: PDFPageProxy, scaleNow: () => number, el: HTMLElement): 
       () => {
         if (next !== mine) return;
         next = null;
+        whole.add(fresh);
+        colour(fresh);
         // The old drawing, stretched to the page's new size, is what is seen until the new one is whole.
         if (canvas === fresh) return;
         canvas?.replaceWith(fresh);
@@ -115,13 +153,26 @@ function makeSlot(page: PDFPageProxy, scaleNow: () => number, el: HTMLElement): 
         const layer = document.createElement("div");
         layer.className = "textLayer";
         el.append(layer);
+        const letters = page.getTextContent();
+        const marked = page.getAnnotations().then((all) => webLinks(all, page.getViewport({ scale: 1 })));
         // The text that is selected has to be the text that was kept (see plain).
-        void page.getTextContent().then((content) => {
+        void letters.then((content) => {
           for (const item of content.items) if ("str" in item) item.str = plain(item.str);
           if (!layer.isConnected) return;
           text = new TextLayer({ textContentSource: content, container: layer, viewport: page.getViewport({ scale: scaleNow() }) });
           text.render().catch(() => {});
         }, () => {});
+        void marked.then(linked, () => {});
+        // Whatever goes wrong in finding the words of the links, the page is shown: with them in the ink they were printed in.
+        if (tint) {
+          void Promise.all([letters, marked])
+            .then(([content, links]) => linkWords(links, content.items, page.getViewport({ scale: 1 })))
+            .catch((): Patch[] => [])
+            .then((found) => {
+              words = found;
+              if (canvas) colour(canvas);
+            });
+        }
       }
     },
     hide,
@@ -139,7 +190,7 @@ const BEFORE = 0.5;
  * Lays out every page and draws those near the viewport. Returns the undo, and a way to draw them anew once
  * their width has changed. The pages are as wide as `--page` on `root` says, and everything on them follows.
  */
-function layoutPages(doc: PDFDocumentProxy, host: HTMLElement, root: HTMLElement, pageWidth: () => number, laid: () => void): { undo: () => void; redraw: () => void; before: () => number[] } {
+function layoutPages(doc: PDFDocumentProxy, host: HTMLElement, root: HTMLElement, pageWidth: () => number, laid: () => void, linked: (page: number, links: Link[]) => void, tint: string | null): { undo: () => void; redraw: () => void; before: () => number[] } {
   let cancelled = false;
   const slots = new Map<Element, Slot>();
   /** The pages in or near the pane. */
@@ -174,7 +225,7 @@ function layoutPages(doc: PDFDocumentProxy, host: HTMLElement, root: HTMLElement
       marks.inert = true;
       el.append(marks);
       host.append(el);
-      slots.set(el, makeSlot(page, () => pageWidth() / natural.width, el));
+      slots.set(el, makeSlot(page, () => pageWidth() / natural.width, el, (links) => !cancelled && linked(n, links), tint));
       observer.observe(el);
     }
     root.scrollTop = 0; // a document opens at its first page
@@ -365,6 +416,8 @@ export function PdfView({
   chosen = null,
   size = 1,
   print = 1,
+  widest,
+  linkInk,
   onFull,
   onChoose,
   onArranged,
@@ -381,6 +434,7 @@ export function PdfView({
   twin,
   onPoint,
   onPress,
+  onFollow,
   onHighlight,
   onColorNote,
   onAsk,
@@ -412,6 +466,10 @@ export function PdfView({
   size?: number;
   /** How much larger than usual pages of small print are shown, where there is room. */
   print?: number;
+  /** How wide pages of large print are shown at most while they are of the usual size. Not given, a page is as wide as any may be. */
+  widest?: number | undefined;
+  /** The colour the words of links out to the web are shown in, on pages printed in the ink of the app's own sheet. Not given, a link looks as it was printed. */
+  linkInk?: string | undefined;
   onFull?: (full: boolean) => void;
   onOpenAsked?: (n: number) => void;
   /** A click on the pages that selected nothing: what lies over them may go, and what stands beside them too, unless the click opened a highlight. `onAsked` when it was on a passage that a question is about, which it opens. Told as the press comes; what it gives back is done once no second press has followed. */
@@ -449,6 +507,8 @@ export function PdfView({
   onPoint?: ((at: Pointed | null) => void) | undefined;
   /** Told of a click on a page that selected nothing and opened neither a highlight nor a question. */
   onPress?: ((at: Pointed) => void) | undefined;
+  /** Told of a click on a link out to the web: the page it is on, and its address. Given, such links show that they can be pressed. */
+  onFollow?: ((link: { page: number; url: string }) => void) | undefined;
   onEditNote: (id: number, text: string) => Promise<void>;
   onRemoveNote: (id: number) => Promise<void>;
 }) {
@@ -584,6 +644,10 @@ export function PdfView({
   useEffect(() => (pointerWanted && pages.current ? watchPointer(pages.current, (at) => pointed.current?.(at)) : undefined), [pointerWanted]);
   const pressedOn = useRef(onPress);
   pressedOn.current = onPress;
+  const follow = useRef(onFollow);
+  follow.current = onFollow;
+  /** The links out to the web on the pages that have been shown, by page. */
+  const linked = useRef(new Map<number, readonly Link[]>());
 
   const told = useRef(onDocument);
   told.current = onDocument;
@@ -655,7 +719,7 @@ export function PdfView({
     return () => observer.disconnect();
   }, []);
 
-  const { page: pageWidth, left, shift, slip, flags, wide, full, narrow }: Arrangement = width ? arrange(width, beside || chosen === null ? chosen : Math.min(chosen, usualSlip(width)), size, print) : { page: 0, left: 0, shift: 0, slip: 0, flags: 0, wide: false, full: false, narrow: false };
+  const { page: pageWidth, left, shift, slip, flags, wide, full, narrow }: Arrangement = width ? arrange(width, beside || chosen === null ? chosen : Math.min(chosen, usualSlip(width)), size, print, widest) : { page: 0, left: 0, shift: 0, slip: 0, flags: 0, wide: false, full: false, narrow: false };
   useEffect(() => {
     if (slip) onArranged?.(slip);
   }, [slip]);
@@ -782,14 +846,23 @@ export function PdfView({
     setBar(null);
     setCard(null);
     setLaid(null);
-    const pagesOf = layoutPages(doc, host, scroller.current, () => shownWidth.current, () => {
-      paint(host, drawn.current, drawnAsked.current);
-      setLaid({ doc });
-      // The keys that turn pages work at once.
-      if (document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
-      if (wanted.current && show(wanted.current)) wanted.current = null;
-      still.current = true;
-    });
+    const links = (linked.current = new Map<number, readonly Link[]>());
+    const pagesOf = layoutPages(
+      doc,
+      host,
+      scroller.current,
+      () => shownWidth.current,
+      () => {
+        paint(host, drawn.current, drawnAsked.current);
+        setLaid({ doc });
+        // The keys that turn pages work at once.
+        if (document.activeElement === document.body) scroller.current?.focus({ preventScroll: true });
+        if (wanted.current && show(wanted.current)) wanted.current = null;
+        still.current = true;
+      },
+      (page, on) => void links.set(page, on),
+      linkInk ? tintOf(linkInk, INK) : null,
+    );
     redraw.current = pagesOf.redraw;
     before.current = pagesOf.before;
     return () => {
@@ -811,7 +884,52 @@ export function PdfView({
     let now = { x: 0, y: 0 };
     let frame = 0;
     let pressed = { x: 0, y: 0 };
+    /** The press was with the button that follows a link. */
+    let primary = false;
     let leaving = 0;
+    /** Where the pointer was last seen over the pages, and the page that shows a link under it. */
+    let seen: { x: number; y: number } | null = null;
+    let looking = 0;
+    let pointing: HTMLElement | null = null;
+
+    /** The place on a page that is at a point of the window, and the link out to the web there. Nothing where something lies over the page. */
+    const onPage = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-page]");
+      const rect = el?.getBoundingClientRect();
+      if (!el || !rect || !host.contains(el) || rect.width <= 0 || rect.height <= 0) return null;
+      const at = { page: Number(el.dataset["page"]), x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
+      return { el, at, link: follow.current ? linkAt(linked.current.get(at.page) ?? [], at) : null };
+    };
+    /** A link under the pointer shows that it can be pressed and says where it leads, as a link does anywhere. */
+    const point = (el: HTMLElement | null, link: Link | null) => {
+      if (pointing && pointing !== el) {
+        delete pointing.dataset["link"];
+        pointing.removeAttribute("title");
+      }
+      pointing = el;
+      if (!el || !link) return;
+      el.dataset["link"] = "";
+      el.title = shownAddress(link.url);
+    };
+    const look = () => {
+      looking = 0;
+      const found = seen ? onPage(seen.x, seen.y) : null;
+      point(found?.link ? found.el : null, found?.link ?? null);
+    };
+    // Looked at once a frame at most. The pages moving under a pointer that is still change what it is over as well.
+    const lookSoon = () => {
+      if (seen && !looking) looking = requestAnimationFrame(look);
+    };
+    const over = (e: MouseEvent) => {
+      // While a button is held a selection is being dragged out, or about to be.
+      if (e.buttons !== 0) return;
+      seen = { x: e.clientX, y: e.clientY };
+      lookSoon();
+    };
+    const gone = () => {
+      seen = null;
+      point(null, null);
+    };
 
     /** Where the bar goes for a selection: hanging from its last line, clear of the heading or the words that lead up to it; standing on its first when there is no room below; at the top of the pane when both are out of sight. */
     const barSpot = (range: Range): { at: Spot; above: boolean } => {
@@ -824,6 +942,14 @@ export function PdfView({
 
     /** A click on the pages that selected nothing: on a highlight it opens it, anywhere else it closes the one that is open. */
     const click = (x: number, y: number) => {
+      // A link is followed once no second press has come, which takes a word of it. Nothing else is done: the
+      // reader goes to their browser, and comes back to what was open as they left it.
+      const on = primary ? onPage(x, y) : null;
+      if (on?.link) {
+        const { at, link } = on;
+        leaving = window.setTimeout(() => follow.current?.({ page: at.page, url: link.url }), TWICE);
+        return;
+      }
       setBrought([]);
       const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-page]");
       const rect = el?.getBoundingClientRect();
@@ -900,6 +1026,7 @@ export function PdfView({
       dragging = true;
       clearTimeout(leaving);
       pressed = { x: e.clientX, y: e.clientY };
+      primary = e.button === 0;
       document.body.classList.add("selecting-pages");
       setBar(null);
       // A second press takes a word, and Shift goes on from what is selected: the browser does those.
@@ -920,7 +1047,10 @@ export function PdfView({
     const move = (e: MouseEvent) => {
       if (!dragging || !from) return;
       now = { x: e.clientX, y: e.clientY };
-      if (Math.hypot(now.x - pressed.x, now.y - pressed.y) >= 4 && !frame) frame = requestAnimationFrame(drag);
+      if (Math.hypot(now.x - pressed.x, now.y - pressed.y) < 4) return;
+      // What is dragged out from a link is a selection like any other.
+      gone();
+      if (!frame) frame = requestAnimationFrame(drag);
     };
     // The button can be let go anywhere, so this listens on the whole window; only a press that began on the pages counts.
     const up = (e: MouseEvent) => {
@@ -959,6 +1089,9 @@ export function PdfView({
       else void keys.current.highlight(letter === "n");
     };
     pane.addEventListener("mousedown", down);
+    pane.addEventListener("scroll", lookSoon, { passive: true });
+    host.addEventListener("mousemove", over);
+    host.addEventListener("mouseleave", gone);
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", up);
     document.addEventListener("keyup", key);
@@ -967,7 +1100,12 @@ export function PdfView({
     return () => {
       document.body.classList.remove("selecting-pages");
       pane.removeEventListener("mousedown", down);
+      pane.removeEventListener("scroll", lookSoon);
+      host.removeEventListener("mousemove", over);
+      host.removeEventListener("mouseleave", gone);
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(looking);
+      gone();
       clearTimeout(leaving);
       document.removeEventListener("mousemove", move);
       document.removeEventListener("mouseup", up);

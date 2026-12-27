@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TextSize, printOf } from "../../src/renderer/src/TextSize";
+import { TextSize, linkInkOf, printOf, widestOf } from "../../src/renderer/src/TextSize";
+import { LINK_INK, PRINT, SHEET_POINTS } from "../../src/shared/sheet";
 import type { DocRecord } from "../../src/shared/types";
 
 beforeEach(() => localStorage.clear());
@@ -51,5 +52,20 @@ describe("how the reader has the text", () => {
   it("begins a little larger in a PDF, whose print is small, than in pages the app has set", () => {
     const of = (file?: string, url?: string) => printOf({ file, url } as unknown as DocRecord);
     expect([of("paper.pdf"), of("book.epub"), of(undefined, "https://a.example/")]).toEqual([1.1, 1, 1]);
+  });
+
+  it("shows a page the app has set no wider than brings its print to the size an article is read in, and a PDF as wide as any page may be", () => {
+    const of = (file?: string, url?: string) => widestOf({ file, url } as unknown as DocRecord);
+    expect(of("paper.pdf")).toBeUndefined();
+    for (const set of [of("notes.md"), of("book.epub"), of(undefined, "https://a.example/")]) {
+      // The print's share of the sheet's width is the same on the screen as on the sheet: 18 pixels, to the pixel the page is rounded to.
+      expect(Math.abs((set! * PRINT.usual) / SHEET_POINTS - 18)).toBeLessThan(0.02);
+    }
+  });
+
+  it("shows the words of a link in the colour of links on a page the app has set, and leaves a PDF's as its makers printed them", () => {
+    const of = (file?: string, url?: string) => linkInkOf({ file, url } as unknown as DocRecord);
+    expect(of("paper.pdf")).toBeUndefined();
+    for (const set of [of("notes.md"), of("book.epub"), of(undefined, "https://a.example/")]) expect(set).toBe(LINK_INK);
   });
 });

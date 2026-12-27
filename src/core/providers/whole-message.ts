@@ -76,5 +76,5 @@ export async function openedMessage(req: AskRequest, { room, read = (file: strin
   });
   if (given.length === 0) return prompt;
   if (whole) return ["The whole text is given here: there is nothing to open.", ...given, prompt].join("\n\n");
-  return ["Some of the pages are given here, the ones the question seems to turn on. When they are enough to answer it, answer at once and open nothing. Open a file only for what they do not have. When the question is about more than you have read, such as a whole chapter, every chapter or the document as a whole, say in the first paragraph that you have read only part of it and speak of no more than that part. Do not list the pages you read: the app shows them under your answer.", ...given, prompt].join("\n\n");
+  return ["Some of the pages are given here, the ones the question seems to turn on. When they are enough to answer it, answer at once and open nothing. Open a file only for what they do not have. When the question is about more than you have read, such as a whole chapter, every chapter or the document as a whole, say in the first paragraph that you have read only part of it and speak of no more than that part. Do not list the pages you read.", ...given, prompt].join("\n\n");
 }

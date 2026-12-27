@@ -81,6 +81,9 @@ describe("a message for an AI that can open the document itself", () => {
     expect(text).not.toContain("body1. ");
     expect(text).toMatch(/<pages file="\/lib\/d\/text\.txt" given="[^"]*31[^"]*|<pages file="\/lib\/d\/text\.txt" given="\d+ to \d+" of="50">/);
     expect(text).toContain("say in the first paragraph that you have read only part of it");
+    // The app shows no list of the pages, so the AI is not told that it does.
+    expect(text).toContain("Do not list the pages you read.");
+    expect(text).not.toContain("the app shows");
     expect(text.indexOf("The magistrate pays")).toBeLessThan(text.indexOf("Question: Who pays"));
   });
 
