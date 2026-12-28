@@ -81,21 +81,36 @@
   visibility: hidden;
 }
 
-/* The three kinds: as wide as their buttons at their widest (16px more each) where the line has that. */
+/* The four kinds: as wide as their buttons at their widest (16px more each) where the line has that. */
 .notebook > header .views {
   grid-area: views;
   justify-self: start;
-  width: calc-size(max-content, size + 48px);
+  width: calc-size(max-content, size + 64px);
   max-width: 100%;
   margin: 0;
 }
 
 /*
- * In the narrowest sheets the kinds have their line to themselves: how many there are of each is not said. It is
- * said from a line of 320px, where the longest three (the English) have room with three figures each
- * (notebook.spec.ts holds every language to that).
+ * Four kinds are more than a sheet narrower than the usual one has room for in every language. There the first is
+ * said in fewer words, where a language has them; and under a line of 356px how many there are of each is not said:
+ * from there the longest four (the Spanish, 351px) have room with three figures each. In the usual sheet, a line of
+ * 384px, the English have it with the first in full (383px). notebook.spec.ts holds every language to that.
  */
-@container notebook-head (width < 320px) {
+.notebook > header .views .in-short {
+  display: none;
+}
+
+@container notebook-head (width < 384px) {
+  .notebook > header .views .in-full {
+    display: none;
+  }
+
+  .notebook > header .views .in-short {
+    display: inline;
+  }
+}
+
+@container notebook-head (width < 356px) {
   .notebook > header .views .count {
     display: none;
   }
@@ -107,7 +122,9 @@
   overflow: auto;
   /* Its own way of holding the reader's place is in hold-still.ts: two would each move it. */
   overflow-anchor: none;
-  padding: 8px 24px 24px;
+  /* The scrollbar has its 10px of the margin from the start: come with a text that grows, it would break its lines anew. */
+  scrollbar-gutter: stable;
+  padding: 8px 14px 24px 24px;
   mask-image: linear-gradient(to top, transparent, #000 18px);
 }
 
@@ -553,4 +570,87 @@
 /* With one page there is no need to say which. */
 [data-single] .notebook .where {
   display: none;
+}
+
+/* What the questions come to, written up as one text. It is the AI's: its words are as dark as the reader's own only
+   because they are what is read here, and the yellow is on the numbers alone, which are the reader's questions. */
+.notebook .wrap-up > .hint + .btn {
+  margin-top: 14px;
+}
+
+/* From how many questions, and the way to have it written again: one line, as tall with the button as without. */
+.notebook .wrap-up .about {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 34px;
+  margin: 2px 0 6px;
+  color: var(--ink-2);
+  font-size: var(--small);
+}
+
+.notebook .wrap-up .about > p {
+  flex: 1;
+  min-width: 0;
+}
+
+.notebook .wrap-up .about > .thinking {
+  flex: none;
+}
+
+.notebook .wrap-up .about .btn {
+  margin-left: auto;
+  color: var(--ink);
+}
+
+.notebook .wrap-up .text p {
+  margin: 0;
+  padding: 2px 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.notebook .wrap-up :is(.text p + p, .text + .arriving, .arriving > div + div) {
+  margin-top: 10px;
+}
+
+/* A statement's last letters and its numbers are one piece: a line is broken before it or after it. */
+.notebook .wrap-up .end {
+  white-space: nowrap;
+}
+
+/* The questions a statement rests on: each a number to press, as a question's number is in the list. */
+.notebook .wrap-up .on {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 3px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--flag);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+
+.notebook .wrap-up .on:hover {
+  background: var(--flag-hover);
+}
+
+/* What has not come yet: lines as tall and as far apart as the words will be, as for a page that is being translated. */
+.notebook .wrap-up .arriving > div {
+  display: grid;
+  gap: calc(1lh - 0.62em);
+  padding: calc((1lh - 0.62em) / 2 + 2px) 0;
+  line-height: 1.6;
+}
+
+.notebook .wrap-up .arriving i {
+  height: 0.62em;
+  border-radius: 3px;
+  background: var(--tint);
 }

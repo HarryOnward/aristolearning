@@ -3,13 +3,13 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { createHash } from "node:crypto";
-import { Readable } from "node:stream";
 import { liesIn, startServices, type Host, type SpeechSetup } from "../../src/main/ipc";
 import { modelDir, type FetchFile, type SpeechModel } from "../../src/core/speech/model";
 import { createFake } from "../../src/core/providers/fake";
-import { DAILY } from "../../src/shared/daily";
-import { ASK_UPDATE, MAP_UPDATE, type Channel, type Reply, type SpeechProgress, type SpeechStatus, type Update } from "../../src/shared/api";
-import type { AddOutcome, AskUpdate, CollectionSummary, CollectionView, DocRecord, MapUpdate, DocSummary, TopicsView } from "../../src/shared/types";
+import type { Provider } from "../../src/core/providers/types";
+import { PAINTINGS } from "../../src/shared/paintings";
+import { ASK_UPDATE, MAP_UPDATE, WRAPPING_UP, type Channel, type Reply, type SpeechProgress, type SpeechStatus, type Update } from "../../src/shared/api";
+import type { AddOutcome, AskUpdate, CollectionSummary, CollectionView, DocRecord, MapUpdate, DocSummary, TopicsView, WrapUpSoFar } from "../../src/shared/types";
 import type { ReadingSummary } from "../../src/shared/readings";
 import { pdfWithLinks } from "./helpers/documents";
 
@@ -23,7 +23,7 @@ let mapped: MapUpdate[];
 let handlers: Map<Channel, (...args: unknown[]) => Promise<Reply<unknown>>>;
 let sent: AskUpdate[];
 let progress: SpeechProgress[];
-let host: Host & { folder: string | null; pdf: string | null; microphone: boolean; copied: string[]; trashed: string[]; opened: string[]; shown: string[]; converted: string[]; asked: string[]; printed: string[]; offered: [string, string][]; saveTo: string | null };
+let host: Host & { folder: string | null; pdf: string | null; microphone: boolean; copied: string[]; trashed: string[]; opened: string[]; shown: string[]; converted: string[]; printed: string[]; offered: [string, string][]; saveTo: string | null };
 
 const WEIGHTS = "w".repeat(1000);
 const tiny: SpeechModel = { id: "some-org/tiny", name: "Tiny", source: "example.org", revision: "abc", files: [{ path: "weights.bin", bytes: 1000, sha256: createHash("sha256").update(WEIGHTS).digest("hex") }] };
@@ -49,7 +49,7 @@ const value = async <T>(channel: Channel, ...args: unknown[]): Promise<T> => {
 /** Stopped when a test is done, as what they still write would keep its folder from being taken away. */
 const going: Awaited<ReturnType<typeof startServices>>[] = [];
 const start = async (libraryRoot: string | null, now?: () => Date) => {
-  const services = await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot, usualRoot: join(tmp, "Documents", "Aristolearning"), ownFolder: join(tmp, "app"), providers: { fake: createFake() }, speech, ...(now ? { now } : {}) });
+  const services = await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), paintings: join(tmp, "came"), libraryRoot, usualRoot: join(tmp, "Documents", "Aristolearning"), ownFolder: join(tmp, "app"), providers: { fake: createFake() }, speech, ...(now ? { now } : {}) });
   going.push(services);
   return services;
 };
@@ -99,11 +99,6 @@ beforeEach(async () => {
       host.converted.push(path);
       return Buffer.from([0xff, 0xd8, 0xff]);
     },
-    asked: [],
-    fetchPicture: async (url) => {
-      host.asked.push(url);
-      return { ok: true, status: 200, body: Readable.from([Buffer.from([0xff, 0xd8, 0xff, 1])]) };
-    },
     opened: [],
     shown: [],
     show: (path) => void host.shown.push(path),
@@ -119,7 +114,7 @@ afterEach(async () => {
 it("speaks the system's language until one is chosen, and then that one, here and after a start anew", async () => {
   const settingsFile = join(tmp, "settings.json");
   const spoken: string[] = [];
-  const begin = async () => void going.push(await startServices({ ...host, speaks: (to) => void spoken.push(to) }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile, libraryRoot: null, usualRoot: join(tmp, "Documents"), system: "zh", providers: { fake: createFake() }, speech }));
+  const begin = async () => void going.push(await startServices({ ...host, speaks: (to) => void spoken.push(to) }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile, paintings: join(tmp, "came"), libraryRoot: null, usualRoot: join(tmp, "Documents"), system: "zh", providers: { fake: createFake() }, speech }));
   await begin();
   expect(await value("language:get")).toEqual({ now: "zh", chosen: false });
   // What they last asked in tells nothing of someone who has just said which language is theirs.
@@ -166,16 +161,22 @@ describe("the app's services", () => {
     expect(await value("pictures:list")).toEqual([]);
   });
 
-  it("brings a painting of the year from its museum, keeps it once it is made ready, and asks no other address", async () => {
+  it("hands over the pictures of the paintings the app comes with, and takes away what earlier versions fetched day by day", async () => {
+    const { key } = PAINTINGS[0]!;
+    await mkdir(join(tmp, "came", "small"), { recursive: true });
+    await mkdir(join(tmp, "came", "large"));
+    await writeFile(join(tmp, "came", "small", `${key}.jpg`), new Uint8Array([0xff, 0xd8, 0xff, 1]));
+    await writeFile(join(tmp, "came", "large", `${key}.webp`), new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+    await mkdir(join(tmp, "paintings"));
+    await writeFile(join(tmp, "paintings", "met-11325.jpg"), "fetched by an earlier version");
     await start(null);
-    const { key, large } = DAILY[0]!;
-    expect(await value("paintings:kept")).toEqual([]);
-    expect(await value("paintings:bring", key)).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 1]));
-    await value("paintings:keep", key, new Uint8Array([0xff, 0xd8, 0xff, 2]));
-    expect(await value("paintings:kept")).toEqual([key]);
-    expect(await value("paintings:get", key)).toBe("data:image/jpeg;base64,/9j/Ag==");
-    expect(await call("paintings:bring", "https://example.com/a.jpg")).toEqual({ ok: false, error: "There is no such painting." });
-    expect(host.asked).toEqual([large]);
+    expect(await value("paintings:small", key)).toBe("data:image/jpeg;base64,/9j/AQ==");
+    expect(await value("paintings:large", key)).toBe("data:image/webp;base64,UklGRg==");
+    for (const other of ["../settings", "met-0", 7]) {
+      expect(await call("paintings:small", other)).toEqual({ ok: false, error: "There is no such painting." });
+      expect(await call("paintings:large", other)).toEqual({ ok: false, error: "There is no such painting." });
+    }
+    await expect(stat(join(tmp, "paintings"))).rejects.toThrow("ENOENT");
   });
 
   it("has the system open a phone's picture, and no other kind of file", async () => {
@@ -295,7 +296,7 @@ describe("the app's services", () => {
 
   it("refuses the usual folder too where the app itself was put there, and makes nothing in it", async () => {
     const usual = join(tmp, "Documents", "Aristolearning");
-    going.push(await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot: null, usualRoot: usual, ownFolder: usual, providers: { fake: createFake() }, speech }));
+    going.push(await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), paintings: join(tmp, "came"), libraryRoot: null, usualRoot: usual, ownFolder: usual, providers: { fake: createFake() }, speech }));
     expect(await call("library:choose", true)).toEqual({ ok: false, error: `${usual} is in the folder of the app itself, which is emptied with every new version. Choose another folder.` });
     expect(await value("library:root")).toBeNull();
     await expect(stat(usual)).rejects.toThrow();
@@ -548,6 +549,56 @@ describe("the app's services", () => {
     expect((await value<{ notes: unknown[] }>("doc:record", doc.id)).notes).toHaveLength(1);
   });
 
+  it("writes a document's questions up, keeps what came of it, and refuses what is not a document and an AI", async () => {
+    await start(join(tmp, "lib"));
+    host.pdf = fx("two-pages.pdf");
+    const doc = await value<{ id: string }>("library:add");
+    const record = () => value<{ questions: { turns: { status: string }[] }[]; wrapUp?: unknown }>("doc:record", doc.id);
+    // With nothing answered there is nothing to write up.
+    expect(await value("doc:wrapUp", doc.id, "fake")).toBeNull();
+    await value("ask:start", { docId: doc.id, n: null, anchor: null, question: "What is this?", providerId: "fake" });
+    await vi.waitFor(async () => expect((await record()).questions[0]?.turns[0]?.status).toBe("done"));
+    expect(await value("doc:wrappingUp", doc.id)).toBeNull();
+    const made = await value("doc:wrapUp", doc.id, "fake");
+    expect(made).toMatchObject({ text: [[{ says: "Fake answer to: What is this?", on: ["1"] }]], from: ["1"], provider: "fake" });
+    expect((await record()).wrapUp).toEqual(made);
+    const unclear = { ok: false, error: "That request could not be understood by the app." };
+    expect(await call("doc:wrapUp", doc.id, 5)).toEqual(unclear);
+    expect(await call("doc:wrapUp", 5, "fake")).toEqual(unclear);
+  });
+
+  it("sends the page a text's paragraphs as they are finished, and stops writing it when the reader calls it off, or moves the document to the Trash", async () => {
+    const written: WrapUpSoFar[] = [];
+    const send = host.send as (channel: string, made: unknown) => void;
+    host.send = ((channel: string, made: unknown) => void (channel === WRAPPING_UP ? written.push(made as WrapUpSoFar) : send(channel, made))) as Host["send"];
+    // An AI that writes one paragraph, begins the next and goes no further.
+    const fake = createFake();
+    const stopped = vi.fn();
+    const slow: Provider = { ...fake, ask: (req, on) => (req.wrapping ? (on({ type: "text", delta: "Eight did best. [1]\n\nFour" }), { stop: stopped, done: new Promise<void>(() => {}) }) : fake.ask(req, on)) };
+    going.push(await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), paintings: join(tmp, "came"), libraryRoot: join(tmp, "lib"), usualRoot: tmp, providers: { fake: slow }, speech }));
+    host.pdf = fx("two-pages.pdf");
+    const doc = await value<{ id: string }>("library:add");
+    await value("ask:start", { docId: doc.id, n: null, anchor: null, question: "What is this?", providerId: "fake" });
+    await vi.waitFor(() => expect(sent.at(-1)?.type).toBe("done"));
+
+    const first = call("doc:wrapUp", doc.id, "fake");
+    const far = { docId: doc.id, text: [[{ says: "Eight did best.", on: ["1"] }]] };
+    await vi.waitFor(() => expect(written).toEqual([far]));
+    // A reader who left the document and opens it again is given what there is.
+    expect(await value("doc:wrappingUp", doc.id)).toEqual(far.text);
+    await value("doc:stopWrapUp", doc.id);
+    expect(await first).toEqual({ ok: true, value: null });
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(await value("doc:wrappingUp", doc.id)).toBeNull();
+    expect((await value<DocRecord>("doc:record", doc.id)).wrapUp).toBeUndefined();
+
+    const second = call("doc:wrapUp", doc.id, "fake");
+    await vi.waitFor(() => expect(written).toHaveLength(2));
+    expect(await call("doc:remove", doc.id)).toEqual({ ok: true, value: undefined });
+    expect(await second).toEqual({ ok: true, value: null });
+    expect(stopped).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps what the reader explains, has it listened to and checked, and refuses what is not words", async () => {
     await start(join(tmp, "lib"));
     host.pdf = fx("two-pages.pdf");
@@ -586,7 +637,7 @@ describe("the app's services", () => {
     const signIn = vi.fn(() => ({ done: new Promise<void>((r) => (end = r)), stop }));
     const a = { ...createFake(), id: "a", check: async () => (state === "ready" ? { state } : { state, command: "a login", how: "browser" }) as never, signIn };
     const comeBack = vi.fn();
-    const services = await startServices({ ...host, comeBack }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot: null, usualRoot: tmp, providers: { a }, speech });
+    const services = await startServices({ ...host, comeBack }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), paintings: join(tmp, "came"), libraryRoot: null, usualRoot: tmp, providers: { a }, speech });
     going.push(services);
     const first = value("providers:signIn", "a");
     await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce());
@@ -612,7 +663,7 @@ describe("the app's services", () => {
     let state = "missing";
     const a = { ...createFake(), id: "a", check: async () => ({ state }) as never, install: () => ({ done: Promise.resolve().then(() => void (state = "signed-out")), stop: () => {} }) };
     const comeBack = vi.fn();
-    going.push(await startServices({ ...host, comeBack }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot: null, usualRoot: tmp, providers: { a, b: { ...createFake(), id: "b" } }, speech }));
+    going.push(await startServices({ ...host, comeBack }, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), paintings: join(tmp, "came"), libraryRoot: null, usualRoot: tmp, providers: { a, b: { ...createFake(), id: "b" } }, speech }));
     expect(await value("providers:install", "a")).toEqual({ state: "signed-out" });
     expect(comeBack).toHaveBeenCalledOnce();
     expect(await call("providers:install", "b")).toMatchObject({ ok: false });
@@ -621,7 +672,7 @@ describe("the app's services", () => {
   it("keeps which AI answers from one start to the next, and has none chosen until then", async () => {
     const settingsFile = join(tmp, "settings.json");
     const providers = { a: { ...createFake(), id: "a", name: "A", home: "https://a.example/get" }, b: { ...createFake(), id: "b", name: "B" } };
-    const begin = () => startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile, libraryRoot: null, usualRoot: tmp, providers, speech });
+    const begin = () => startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile, paintings: join(tmp, "came"), libraryRoot: null, usualRoot: tmp, providers, speech });
     const chosen = async () => ((await value("providers:list")) as { id: string; chosen: boolean }[]).filter((p) => p.chosen).map((p) => p.id);
     await begin();
     expect(await chosen()).toEqual([]);
@@ -644,7 +695,7 @@ describe("the app's services", () => {
     const settingsFile = join(tmp, "settings.json");
     const used: string[] = [];
     const make = (id: string) => ({ ...createFake(), id, name: id.toUpperCase(), use: (m: string | null) => void used.push(`${id}:${m}`) });
-    const begin = () => startServices(host, { looksRoot: join(tmp, "looks"), settingsFile, libraryRoot: null, usualRoot: tmp, providers: { a: make("a"), b: make("b") }, speech });
+    const begin = () => startServices(host, { looksRoot: join(tmp, "looks"), settingsFile, paintings: join(tmp, "came"), libraryRoot: null, usualRoot: tmp, providers: { a: make("a"), b: make("b") }, speech });
     const models = async () => ((await value("providers:list")) as { model: string | null }[]).map((p) => p.model);
     await begin();
     expect(await value("providers:models", "a")).toEqual({ usual: "Quick", list: [{ id: "quick", name: "Quick" }, { id: "careful", name: "Careful" }] });

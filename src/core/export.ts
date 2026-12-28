@@ -5,12 +5,13 @@ import { asWritten, noTags } from "./markdown";
 import { entriesOf, inBrief, LONGEST, notebookOf, type Entry } from "../shared/notebook";
 import { HIGHLIGHT_COLORS, inReadingOrder } from "../shared/notes";
 import type { Section } from "../shared/sections";
+import { proseOf } from "../shared/wrap-up";
 import type { DocRecord, ExportAs, ExportWhat, Finding, Note, PointId, Question } from "../shared/types";
 import { isHan } from "./convert/paper";
 import { escapeHtml } from "./convert/open-file";
 
 /** What a document's record and a collection's both have to give; a collection also has the documents that its answers name by number. */
-export type Exported = Pick<DocRecord, "title" | "questions"> & Partial<Pick<DocRecord, "url" | "file" | "notes" | "explained">> & { sources?: { n: number; title: string }[] };
+export type Exported = Pick<DocRecord, "title" | "questions"> & Partial<Pick<DocRecord, "url" | "file" | "notes" | "explained" | "wrapUp">> & { sources?: { n: number; title: string }[] };
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -110,6 +111,12 @@ type What = ExportWhat | "notebook";
 
 const passage = (n: Note): Block[] => (n.anchor ? [{ is: "passage", page: n.anchor!.page, text: n.anchor!.quote, color: n.color ?? HIGHLIGHT_COLORS[0] }, ...(n.sentence ? [{ is: "aside" as const, text: t('In "{0}"', n.sentence) }] : []), ...(n.text.trim() ? [{ is: "text" as const, label: t("Note:"), text: n.text.trim(), own: true as const }] : [])] : [{ is: "text", text: n.text.trim(), own: true }]);
 
+/**
+ * What the questions come to, written up: the first part of everything and of the notebook as it is copied, after what
+ * the reader wrote of the whole document. It is given as its words alone: an export has no numbers to name its questions by.
+ */
+const wrappedUp = (rec: Exported, what: What): Block[] => (rec.wrapUp && (what === "notes" || what === "notebook") ? part(t("Wrap-up"), [{ is: "aside", text: t("Written by an AI from your questions and their answers.") }, ...rec.wrapUp.text.map((p): Block => ({ is: "text", text: proseOf(p) }))]) : []);
+
 const SHORT = () => `${t("The answers were written by an AI, except those in your own words.")} ${check()}`;
 const WHOLE = () => `${t("The answers were written by an AI.")} ${check()}`;
 
@@ -128,7 +135,10 @@ function bySection(rec: Exported, what: What, sections: readonly Section[]): Blo
   return [
     ...of.filter((n) => n.text.trim()).flatMap(passage),
     ...(entriesOf(answered).length > 0 ? [{ is: "aside" as const, text: what === "notes" ? WHOLE() : SHORT() }] : []),
-    ...blocks.flatMap((p) => (p.title === null ? p.blocks : part(p.title, p.blocks))),
+    // What lies in no section has no heading: it stays with what is about the whole document, before the first part.
+    ...blocks.flatMap((p) => (p.title === null ? p.blocks : [])),
+    ...wrappedUp(rec, what),
+    ...blocks.flatMap((p) => (p.title === null ? [] : part(p.title, p.blocks))),
     ...(what === "notes" ? part(t("Explained in your own words"), explained(rec)) : []),
   ];
 }
@@ -141,6 +151,7 @@ function blocksOf(rec: Exported, what: What, sections: readonly Section[]): Bloc
   return [
     ...(rec.sources?.length ? [{ is: "points" as const, items: rec.sources.map((s) => `[${s.n}] ${s.title}`) }] : []),
     ...notes.filter((n) => !n.anchor && !n.at && n.text.trim()).map((n): Block => ({ is: "text", text: n.text.trim(), own: true })),
+    ...wrappedUp(rec, what),
     ...(what === "highlights"
       ? part(t("Highlights"), highlights)
       : what !== "notes"

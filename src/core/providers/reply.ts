@@ -11,13 +11,16 @@ export async function ready(provider: Provider): Promise<void> {
   if (!availability.ok) throw new Error(availability.reason ?? `${provider.name} is not available.`);
 }
 
-/** The whole of what a provider writes back. Rejects when it fails, and when it is stopped. */
-export function replyOf(provider: Provider, req: AskRequest, run: Run): Promise<string> {
+/** The whole of what a provider writes back; `hear` is given what there is of it whenever more has come. Rejects when it fails, and when it is stopped. */
+export function replyOf(provider: Provider, req: AskRequest, run: Run, hear?: (soFar: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = "";
     const asked = provider.ask(req, (e) => {
-      if (e.type === "text") text += e.delta;
-      else if (e.type === "done") resolve(text);
+      if (e.type === "text") {
+        text += e.delta;
+        // A program that was told to stop may say a little more.
+        if (!run.stopped) hear?.(text);
+      } else if (e.type === "done") resolve(text);
       else if (e.type === "failed") reject(new Error(e.message));
     });
     run.stop = () => {

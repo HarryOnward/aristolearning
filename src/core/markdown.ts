@@ -1,7 +1,7 @@
 import { said, t } from "../shared/i18n";
 import { hasPlace, idOf, levelNames, numbersOf } from "../shared/map";
 import { inReadingOrder } from "../shared/notes";
-import type { CollectionRecord, DocRecord, Explained, Finding, Turn } from "../shared/types";
+import type { CollectionRecord, DocRecord, Explained, Finding, Stated, Turn } from "../shared/types";
 
 /** Words that are not Markdown, written so that no program takes their signs for it. */
 export const asWritten = (text: string): string => text.replace(/[\\<*`]/g, "\\$&").replace(/^(\s*)([#>+-])/gm, "$1\\$2").replace(/^(\s*\d+)([.)])(?=\s)/gm, "$1\\$2");
@@ -34,6 +34,11 @@ export function renderMarkdown(rec: DocRecord | CollectionRecord): string {
   // A collection's answers point at its documents by number, as in "[2, p. 5]": this is the key to those numbers.
   if ("sources" in rec) blocks.push(t("Documents:"), rec.sources.map((s) => `${s.n}. ${oneLine(s.title)}${s.removed ? t(" (no longer in this collection)") : ""}`).join("\n"));
   const numbers = numbersOf(rec.questions);
+  // What the questions come to, each statement with the numbers of those it rests on that are still here.
+  if (!("sources" in rec) && rec.wrapUp) {
+    const numbered = ({ says, on }: Stated) => [noTags(says), ...[on.flatMap((id) => numbers.get(id) ?? [])].filter((all) => all.length > 0).map((all) => `[${all.join(", ")}]`)].join(" ");
+    blocks.push(`## ${t("Wrap-up")}`, ...rec.wrapUp.text.map((p) => p.map(numbered).join(" ")));
+  }
   for (const q of rec.questions) {
     const [first, ...followUps] = q.turns;
     blocks.push(`## ${numbers.get(idOf(q.n, 0))}. ${oneLine(first?.question ?? "")}`);

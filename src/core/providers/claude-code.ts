@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { lettersOf } from "../../shared/language";
+import { lettersOf, unquoted } from "../../shared/language";
 import { buildPrompt, systemPrompt } from "../prompt";
 import { CLI_ENV, runClaude, type SpawnFn } from "./claude-process";
 import type { StreamEvent } from "./claude-stream";
@@ -33,8 +33,10 @@ const BEST = ["--model", "opus", "--fallback-model", "default"];
 
 /** What needs nothing but the message, and is wanted soon. */
 const small = (req: AskRequest): boolean => Boolean(req.placing || req.listening || req.sorting || req.tidying);
-/** What is run with its message alone: nothing is opened or looked at for it, it is not thought about first, and a question that is being written is not put off for it. */
-const alone = (req: AskRequest): boolean => small(req) || Boolean(req.translating);
+/** What is not thought about first. */
+const unthought = (req: AskRequest): boolean => small(req) || Boolean(req.translating);
+/** What is run with its message alone: nothing is opened or looked at for it, and a question that is being written is not put off for it. */
+const alone = (req: AskRequest): boolean => unthought(req) || Boolean(req.wrapping);
 
 /**
  * In tokens: documents that come to no more than this go with the question, and longer ones it opens for itself, a part at a
@@ -54,6 +56,45 @@ const WAITS = 3 * 60_000;
 const MAY_ANNOUNCE = /^\s*(I\b|Let\b|First|Looking|To\b|我|来|让|先|为|$)/i;
 /** How it begins when it says what it is about to do. */
 const ANNOUNCES = /^\s*(I['’]ll|I will|I need|I should|I['’]m going|Let me|Let['’]s|First,? (I|let)|Looking|To answer|我先|我来|让我|先看|为了回答)/i;
+
+/** What closes or joins, and so is not how an answer begins. */
+const STRAY = /^[\s:：,，、。；）】\]」』》]+/;
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+const WORD = /\p{Script=Latin}{3,}/gu;
+/** An English word or a figure in a list, or at the end of a sentence, that is not in English. */
+const SET_IN = /[\p{Script=Latin}\d\])”"]\s?[、。]/u;
+/** So many of the question's own letters, and it is an answer. */
+const PLAIN = 8;
+/** So long without them, and with so many words in it, it is none. A sum may be as long, and has hardly a word. */
+const LONG = 60;
+const WORDS = 7;
+/** Asks for the answer in English. */
+const IN_ENGLISH = /[用以成为為写寫]\s*英[文语語]|英[文语語](怎么|怎麼|如何|翻译|翻譯|版|で)|영어로|in English/i;
+
+/**
+ * What an answer to a question in Chinese, Japanese or Korean begins with where the model has not thought first: the answer, the
+ * model's notes to itself, or too little to tell. Opus 5.5 at times writes down what it should only have thought: notes in English
+ * ("Answer in Chinese, everyday words, ~100 words. Key point: …"), or a scrap such as "<reasoning_effort>5</reasoning_effort>".
+ * 8 of 24 answers in Chinese began so on 2026-12-23 and 1 of 12 on 2026-12-28, and none of 25 in English. Of the 27 such beginnings
+ * that were kept, 22 are stopped or lost by this, and the others are answers with an odd first word ("Model: 能。…"); of 48 proper
+ * ones it takes none for notes. Japanese and Korean are taken to be like Chinese, untried.
+ */
+function beginning(text: string, ended: boolean, opens: boolean): "answer" | "notes" | null {
+  // Letter by letter, so that it does not turn on how the text was cut into pieces.
+  for (let n = 1; n <= text.length; n++) {
+    const is = judged(text.slice(0, n), false, opens);
+    if (is) return is;
+  }
+  return ended ? judged(text, true, opens) : null;
+}
+
+function judged(text: string, ended: boolean, opens: boolean): "answer" | "notes" | null {
+  const said = unquoted(text.replace(STRAY, ""));
+  const own = ended ? said : said.replace(/["“「『].*$/s, ""); // a quotation that is not over yet
+  const [theirs, words] = [CJK, WORD].map((what) => own.match(what)?.length ?? 0) as [number, number];
+  if (SET_IN.test(text) || (ended ? theirs >= words && /[\p{L}\d]/u.test(own) : theirs >= PLAIN && theirs > words)) return "answer";
+  return ended || (own.length > (opens && ANNOUNCES.test(own) ? ASIDE : LONG) && words >= WORDS) ? "notes" : null;
+}
 
 /** Windows takes no command longer than 32,767 characters: this is what the folders may be of it. */
 const LONGEST = 16_000;
@@ -77,7 +118,11 @@ function buildArgs(req: AskRequest, reads: boolean, looks: boolean, model: strin
   // often offered a next question that the answer had already dealt with. Without `--effort low` Opus 5.5 thinks first, whatever
   // it is told of that: 9 to 11 s and $0.02 for one question, and 3 to 3.5 s and $0.008 with it, for the same places (2026-12-23).
   // A page is translated by the model that answers this reader's questions: the one they chose, or else the account's usual one.
-  const work = req.translating ? [...(model ? ["--model", model] : []), "--effort", "low", "--tools", ""] : small(req) ? [...best, "--effort", "low", "--tools", ""] : [
+  // So are their questions written up, but thought about first: how the answers hang together has to be worked out before the first word. Tried on
+  // made-up questions, CLI 2.1.282, 2026-12-28, the usual one being Opus 5.5. With no thinking twelve short answers came back one sentence to each, in a
+  // better order and no more; with this they were one text, after 7 s for $0.03, and thirteen to fifteen long ones after 11 to 24 s
+  // for $0.05 to $0.09. None of the six in Chinese had its notes to itself in it, which that model has written into answers there (below).
+  const work = req.translating || req.wrapping ? [...(model ? ["--model", model] : []), "--effort", req.wrapping ? "medium" : "low", "--tools", ""] : small(req) ? [...best, "--effort", "low", "--tools", ""] : [
         // With the pictures it needs already sent there is nothing to open.
         "--tools", reads || (looks && req.looks!.pages.some((p) => !req.looks!.given?.includes(p))) ? "Read" : "",
         // Six questions, three of them hard, 2026-12-23: with little thinking an answer began after 1.5 to 5.8 s, with a middling
@@ -91,8 +136,9 @@ function buildArgs(req: AskRequest, reads: boolean, looks: boolean, model: strin
         // An explanation the reader gave that was "validated by the model", which the paper had only fitted: 0 times in 4 and 4 in 4.
         // Every other question is left to the usual one. For a day Opus 5.5 had them where the plan allowed it, 2026-12-23: on six hard ones,
         // three times each, it began after 6.3 s and not 4.8; twenty readers thought the answers no deeper than before and the app slower; and in
-        // Chinese 8 of 24 answers began with its notes to itself ("Key point: … Keep ~100 words"), and none of the first's. What is done should it
-        // do so of a figure is in `ask`. Against that stands one question on error bars that the first had wrong 2 times in 4, and it never.
+        // Chinese 8 of 24 answers began with its notes to itself ("Key point: … Keep ~100 words"), and none of the first's. Against that stands one
+        // question on error bars that the first had wrong 2 times in 4, and it never. By 2026-12-28 it was the usual one itself, and 1 answer in 12 in
+        // Chinese began so: what is done about it is in `ask`. With more thought for all of these it would be 1 in 24, and every answer 2.2 s later (2026-12-23).
         ...(model || req.comparing || req.checking || (looks && ofPicture(req)) ? best : []),
       ];
   return [
@@ -236,7 +282,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
     ask(req, onEvent) {
       if (!alone(req)) turn++;
       let stopped = false;
-      let stopRun: (() => void) | null = null;
+      let running: ReturnType<typeof runClaude> | null = null;
       const done = (async () => {
         const cliPath = await cli();
         if (stopped) return;
@@ -261,6 +307,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
         const pass = (text: string) => {
           if (!held) return out(text);
           held.push(text);
+          if (watched && !sure) weigh(false);
           const said = held.join("");
           if (!sure) return;
           if (!(reads || looks) || said.length > ASIDE || !MAY_ANNOUNCE.test(said) || (said.length > 16 && !ANNOUNCES.test(said))) release();
@@ -277,23 +324,40 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
         const lines = book.trimEnd().split("\n").length;
         const marks = book.split("\n").flatMap((l, i) => (/^=== Page \d+ ===$/.test(l) ? [i + 1] : []));
         if (stopped) return;
-        // The best model thinks before it answers. One that writes first has, every time it was seen (2026-12-23), written its own notes:
-        // none of that is shown, and the usual one is asked. A word before it opens a file is no such thing.
         const opens = args[args.indexOf("--tools") + 1] !== "";
-        const prose = !model && args.includes("--model") && !small(req) && !req.comparing && !req.checking;
-        let sure = !prose;
+        // Where the question is in Chinese, Japanese or Korean, an answer can be told from the model's notes by its letters (see `beginning`), whichever
+        // model wrote it. None of the notes is shown: the same model is asked once more, with a middling amount of thought.
+        const watched = lettersOf(req.question) !== "latin" && ![...req.thread, req].some((t) => IN_ENGLISH.test(t.question));
+        // Elsewhere it cannot be told so. The best model, which has what is asked of a figure, thinks before it answers. One that writes first has, every
+        // time it was seen (2026-12-23), written its own notes: none of that is shown, and the usual one is asked. A word before it opens a file is no such thing.
+        const prose = !watched && !model && args.includes("--model") && !small(req) && !req.comparing && !req.checking;
+        let sure = !watched && !prose;
         let astray = false;
         let early = 0;
         const doubt = (length: number) => {
           early += length;
           if (sure || early <= (opens ? ASIDE : 0)) return;
           astray = true;
-          stopRun?.();
+          running?.stop();
+        };
+        let twice = false; // it has been asked once more: what comes now is shown, whatever it is
+        const weigh = (ended: boolean) => {
+          const said = (held ?? []).join("");
+          const is = beginning(said, ended, opens);
+          if (is === "notes" && !twice) {
+            astray = true;
+            running?.leave();
+          } else if (is) {
+            sure = true;
+            held = [is === "answer" ? said.replace(STRAY, "") : said];
+          }
         };
         const hear = (e: StreamEvent) => {
           if (astray) return;
+          // What it wrote before it thought, or was stopped at, is no part of the answer: that is written whole afterwards.
+          if (watched && !sure && (e.type === "thinks" || e.type === "refused")) held = [];
           if (e.type === "thinks" || e.type === "toolStart") sure = true;
-          if (!sure && (e.type === "delta" || e.type === "text")) {
+          if (prose && !sure && (e.type === "delta" || e.type === "text")) {
             doubt(e.text.length);
             if (astray) return;
           }
@@ -310,7 +374,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
             if (!shown) onEvent({ type: "waiting", why: reads ? "Reading the text…" : "Looking at the page…" });
           }
           else if (e.type === "textStart") {
-            if (held?.length) release();
+            if (held?.length && (sure || prose)) release();
             gap = shown;
           } else if (e.type === "delta") {
             pass(e.text);
@@ -319,7 +383,10 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
             // The whole block, which follows its pieces. Shown only when no pieces came (an older CLI).
             if (streamed === 0) {
               gap = shown;
-              out(e.text);
+              if (watched && !sure) {
+                pass(e.text);
+                if (sure) release();
+              } else out(e.text);
             }
             streamed = 0;
           }
@@ -331,21 +398,22 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
           begun.hear = hear;
           begun.run.send(input, pictures);
         }
-        const start = (as = args) => runClaude({ cliPath, cwd, args: as, input, pictures, ...(alone(req) ? { env: { MAX_THINKING_TOKENS: "0" } } : {}) }, deps.spawn, hear);
+        const start = (as = args) => runClaude({ cliPath, cwd, args: as, input, pictures, ...(unthought(req) ? { env: { MAX_THINKING_TOKENS: "0" } } : {}) }, deps.spawn, hear);
         const run = begun?.run ?? start();
-        stopRun = run.stop;
+        running = run;
         let outcome = await run.done;
         // Whether it is signed in is asked before the reader is told to do something about it.
         if (!outcome.ok && !stopped && !shown && NOT_SIGNED_IN.test(outcome.error) && /"loggedIn":\s*true/.test((await deps.tell?.(cliPath, ["auth", "status"]).catch(() => null))?.out ?? "") && !stopped) {
           const again = start();
-          stopRun = again.stop;
+          running = again;
           outcome = await again.done;
         }
+        if (watched && !sure && outcome.ok) weigh(true);
         if (!stopped && (astray || (!sure && outcome.ok))) {
-          [held, shown, gap, streamed, sure, astray] = [[], false, false, 0, true, false];
-          const usual = start(args.toSpliced(args.indexOf("--model"), BEST.length));
-          stopRun = usual.stop;
-          outcome = await usual.done;
+          [held, shown, gap, streamed, sure, astray, twice] = [[], false, false, 0, !watched, false, true];
+          const next = start(watched ? args.with(args.indexOf("--effort") + 1, "medium") : args.toSpliced(args.indexOf("--model"), BEST.length));
+          running = next;
+          outcome = await next.done;
         }
         if (stopped) return;
         release();
@@ -359,7 +427,7 @@ export function createClaudeCode(deps: { spawn: SpawnFn; findCli: () => Promise<
       return {
         stop: () => {
           stopped = true;
-          stopRun?.();
+          running?.stop();
         },
         done,
       };

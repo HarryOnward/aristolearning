@@ -227,11 +227,14 @@ for (const { value: to } of LANGUAGES) {
     };
     // In the narrowest sheets how many there are of each kind is not said: the kinds have the line to themselves.
     expect(await fits("narrowest", false)).toBe(320);
-    // From 356px it is said again, and there is room for it when each kind has ten and more.
-    await resize(1760);
-    await beside(to, 376);
-    await counts("88");
-    expect(await fits("counted", true)).toBe(356);
+    // Where it is said again, in a sheet of 392px, there is room for it when each kind has a hundred and more.
+    await resize(1796);
+    await beside(to, 412);
+    await counts("888");
+    expect(await fits("counted", true)).toBe(392);
+    // A little narrower it is not said, and the four kinds have room.
+    await beside(to, 408);
+    expect(await fits("not yet counted", false)).toBe(388);
     await win.evaluate(`(localStorage.setItem("reading-app.text-size.pdf", "1"), localStorage.removeItem("reading-app.beside-width"))`);
     await win.reload();
     await win.locator("button.doc").first().click();
@@ -240,7 +243,8 @@ for (const { value: to } of LANGUAGES) {
     await win.locator(".bar").getByRole("button", { name: new RegExp(`^${tIn(to, "Notebook")}`) }).click();
     await expect(leaf()).toBeVisible();
     await win.waitForTimeout(400);
-    // Where it has its usual room it is named, in every language.
+    // Where it has its usual room it is named, in every language, and each kind may have a hundred and more.
+    await counts("888");
     expect(await fits("usual", true, true)).toBe(420);
     await leaf().getByRole("button", { name: tIn(to, "Enlarge the notebook") }).click();
     await win.waitForTimeout(400);

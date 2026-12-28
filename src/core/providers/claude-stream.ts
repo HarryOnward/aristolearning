@@ -8,6 +8,8 @@ export type StreamEvent =
   | { type: "delta"; text: string }
   /** With the same option: it begins to use a tool. */
   | { type: "toolStart" }
+  /** Its maker stopped what it was writing. The program has it begin again, in the same run. */
+  | { type: "refused" }
   /** It could not reach its maker, and will try again; `attempt` counts from 1. */
   | { type: "retry"; attempt: number }
   | { type: "read"; pages: string | null; file: string | null; /** The line it begins at, in a file read in parts. */ line?: number }
@@ -36,6 +38,7 @@ export function parseStreamLine(line: string): StreamEvent[] {
     if (e?.type === "content_block_start" && e.content_block?.type === "thinking") return [{ type: "thinks" }];
     if (e?.type === "content_block_start" && e.content_block?.type === "text") return [{ type: "textStart" }];
     if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") return [{ type: "toolStart" }];
+    if (e?.type === "message_delta" && e.delta?.stop_reason === "refusal") return [{ type: "refused" }];
     if (e?.type === "content_block_delta" && e.delta?.type === "text_delta" && typeof e.delta.text === "string") return [{ type: "delta", text: e.delta.text }];
     return [];
   }

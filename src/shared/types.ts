@@ -144,6 +144,32 @@ export interface Explained {
   goes: Go[];
 }
 
+/** One statement of a wrap-up, a sentence or several in a row, and the questions whose answers it rests on. */
+export interface Stated {
+  says: string;
+  on: PointId[];
+}
+
+/**
+ * What the reader's questions come to, as one text. An AI writes it from the questions and their answers alone, when
+ * the reader asks for it, and it stays as it is until they ask again.
+ */
+export interface WrapUp {
+  /** Its paragraphs, each a run of statements. */
+  text: Stated[][];
+  /** The questions it was written from. */
+  from: PointId[];
+  provider: string;
+  /** ISO 8601 time it was written. */
+  made: string;
+}
+
+/** What there is of a wrap-up that is still being written: its finished paragraphs. */
+export interface WrapUpSoFar {
+  docId: string;
+  text: Stated[][];
+}
+
 /** A box on a page, as fractions of the page's width and height measured from its top left corner. `page` counts from 1. */
 export interface Box {
   page: number;
@@ -216,6 +242,8 @@ export interface DocRecord {
   starters?: Starters;
   /** What the reader has explained in their own words. Absent until they begin. */
   explained?: Explained[];
+  /** Absent until the reader has their questions written up. */
+  wrapUp?: WrapUp;
 }
 
 /** What is exported of a document: all the reader made of it, what they marked and wrote themselves, or only what it came to. */

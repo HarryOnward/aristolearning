@@ -407,7 +407,7 @@ test("an answer's steps and items are lists: each mark stands apart, the words c
   await expect(answer.locator("ol strong")).toHaveCSS("font-weight", "600");
   // All of them at one moment: the page is still moving over for what was opened beside it.
   type Box = { x: number; y: number; height: number };
-  const parts = ["ol > li:first-child > .mark", "ol > li:first-child > span:last-child", "ol > li:last-child > span:last-child", "ul .mark", "ul li > span:last-child", "p:first-child", "ol", "ul"];
+  const parts = ["ol > li:first-child > .list-mark", "ol > li:first-child > span:last-child", "ol > li:last-child > span:last-child", "ul .list-mark", "ul li > span:last-child", "p:first-child", "ol", "ul"];
   const [mark, words, next, dash, item, lead, steps, items] = await win.evaluate<[Box, Box, Box, Box, Box, Box, Box, Box]>(`${JSON.stringify(parts)}.map((of) => { const { x, y, height } = document.querySelector("[data-flag][data-open] .answer " + of).getBoundingClientRect(); return { x, y, height }; })`);
   // It runs on to more lines than the one the next step has, all of them to the right of its number, and the next step's words begin where its own do.
   expect(words.height).toBeGreaterThan(2.5 * next.height);

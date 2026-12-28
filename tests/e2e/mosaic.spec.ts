@@ -96,12 +96,15 @@ for (const scale of [1, 1.25, 2])
   test(`the painting that is held up is as deep and as clear as the picture itself, down to its brushwork, with nothing of the ground in it, on a screen of ${scale} pixels a point`, async () => {
     app = await launch(await tempDir("reading-user-"), { READING_APP_LIBRARY: await tempDir("reading-lib-") }, [`--force-device-scale-factor=${scale}`]);
     const win = await app.firstWindow();
+    const list = JSON.parse(await readFile(resolve("src/shared/paintings.json"), "utf8")) as { key: string }[];
     // A light one and a dark one.
-    for (const [which, file] of [[9, "45434.webp"], [5, "436575.webp"]] as const) {
+    for (const key of ["met-45434", "met-436575"]) {
+      const which = list.findIndex((painting) => painting.key === key);
+      expect(which).toBeGreaterThanOrEqual(0);
       await win.evaluate(`localStorage.setItem("painting.sample", "${which}")`);
       await win.reload();
       await expect(win.locator(".painting-name:not(.answers-by)")).toBeVisible();
-      const picture = (await readFile(resolve("src/renderer/src/paintings/large", file))).toString("base64");
+      const picture = (await readFile(resolve("paintings/large", `${key}.webp`))).toString("base64");
       await win.mouse.move(20, 300);
       await win.mouse.down();
       await win.waitForTimeout(900);

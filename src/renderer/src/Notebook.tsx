@@ -3,9 +3,10 @@ import { createContext, Fragment, useContext, useEffect, useRef, useState, type 
 import { askings, briefly, correctedBy, numbersOf, type Asking } from "../../shared/map";
 import { holds, inBrief, notebookOf, type Entry, type Item } from "../../shared/notebook";
 import { HIGHLIGHT_COLORS, worthSettingOut } from "../../shared/notes";
-import { curly } from "../../shared/answer";
+import { curly, kept } from "../../shared/answer";
 import type { Section } from "../../shared/sections";
-import type { ExportAs, ExportWhat, Mine, Note, Place, PointId, Question } from "../../shared/types";
+import type { ExportAs, ExportWhat, Mine, Note, Place, PointId, Question, Stated, WrapUp } from "../../shared/types";
+import { askedSince, between, ending, wrappable } from "../../shared/wrap-up";
 import { holdStill } from "./hold-still";
 import { Close, Larger, Smaller } from "./icons";
 import { unsavedNotes } from "./left";
@@ -25,7 +26,7 @@ const HOLDS = {
 };
 const WITH_HIGHLIGHTS = { ...HOLDS, highlights: t("Your highlights, with the notes you wrote on them.") };
 
-type View = "everything" | "questions" | "highlights";
+type View = "everything" | "questions" | "highlights" | "wrap-up";
 const VIEW = "notebook shows";
 /** Whether what the reader writes is set out by the AI; theirs to say, and remembered. */
 const TIDY = "notebook tidies";
@@ -33,7 +34,7 @@ const TIDY = "notebook tidies";
 const DRAFT = Number.MAX_SAFE_INTEGER;
 const viewLast = (): View => {
   const was = localStorage.getItem(VIEW);
-  return was === "questions" || was === "highlights" ? was : "everything";
+  return was === "questions" || was === "highlights" || was === "wrap-up" ? was : "everything";
 };
 
 /** A marked passage, between what is before and after it: for a word, the rest of its sentence. */
@@ -243,16 +244,143 @@ const Line = ({ entry, book }: { entry: Entry; book: Book }): ReactNode => (
   </li>
 );
 
+/** The questions written up as one text, as the notebook is given them. */
+export interface WrapUpOf {
+  /** Null until the reader has had it done. */
+  text: WrapUp | null;
+  /** The finished paragraphs of the one that is being written now. Null when none is. */
+  coming: Stated[][] | null;
+  /** Why it could not be written, the last time it was asked for. */
+  problem: string | null;
+  /** Has it written, from all the questions that are answered now. */
+  onWrite: () => void;
+  /** Calls off the one that is being written: the one there was is there again. */
+  onStop: () => void;
+}
+
+/** Lines where a text will stand that is still being written, a paragraph each: how much of the width each takes. */
+const TO_COME: readonly (readonly number[])[] = [
+  [100, 97, 100, 58],
+  [100, 100, 94, 100, 36],
+  [100, 72],
+];
+
+/**
+ * What the reader's questions come to, as one text. An AI writes it from the questions and their answers when the reader
+ * asks for it, and again only when they ask again; it is shown as it is written, a paragraph after the other, in the
+ * place of the one there was. Each statement is followed by the questions it rests on, by the numbers they have now: a
+ * press on one goes to that question.
+ */
+function WrappedUp({ of: { text, coming, onWrite, onStop }, questions, book }: { of: WrapUpOf; questions: Question[]; book: Book }) {
+  const from = wrappable(questions);
+  if (!text && !coming)
+    return (
+      <div className="wrap-up">
+        {from.length === 0 ? (
+          <p className="hint">{t("Questions you ask about the document can be written up here as one text.")}</p>
+        ) : (
+          <>
+            <p className="hint">{from.length === 1 ? t("Your question and its answer, written up as one text.") : t("Your {0} questions and their answers, written up as one text.", from.length)}</p>
+            <button className="btn" onClick={onWrite}>
+              {t("Generate")}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  const since = text ? askedSince(text, questions) : 0;
+  const made = !text ? "" : text.from.length === 1 ? t("Written from 1 question.") : t("Written from {0} questions.", text.from.length);
+  const known = new Map(from.map((a) => [a.id, a]));
+  /** The questions a statement rests on, those that are still there. */
+  const rests = ({ on }: Stated) => on.flatMap((id) => known.get(id) ?? []);
+  const paragraphs = coming ?? text?.text ?? [];
+  return (
+    <div className="wrap-up">
+      <div className="about">
+        {coming ? (
+          <>
+            <p className="turn-note thinking" role="status">
+              {t("Writing it up…")}
+            </p>
+            <button className="btn" onClick={onStop}>
+              {t("Cancel")}
+            </button>
+          </>
+        ) : (
+          <>
+            <p>
+              {made}
+              {since > 0 && `${between({ says: made, on: [] })}${since === 1 ? t("1 asked since.") : t("{0} asked since.", since)}`}
+            </p>
+            {since > 0 && (
+              <button className="btn" onClick={onWrite}>
+                {t("Refresh")}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {paragraphs.length > 0 && (
+        <div className="text">
+          {paragraphs.map((paragraph, i) => {
+            // It is set as an answer is, and for the whole of it: a quotation may open in a statement and close in the next.
+            const says = kept(curly(paragraph.map((s) => s.says).join("\n"))).split("\n");
+            return (
+              <p key={i}>
+                {paragraph.map((stated, j) => {
+                  const on = rests(stated);
+                  // Its numbers stay on the line of its last letters: no line begins with a number.
+                  const [words, end] = on.length > 0 ? ending(says[j]!) : [says[j]!, ""];
+                  return (
+                    <Fragment key={j}>
+                      {j > 0 && between(paragraph[j - 1]!, rests(paragraph[j - 1]!).length > 0)}
+                      {words}
+                      {on.length > 0 && (
+                        <span className="end">
+                          {end}
+                          {on.map((a) => (
+                            <button key={a.id} className="on" aria-label={`${a.num} ${curly(briefly(a.turn))}`} title={curly(briefly(a.turn))} onClick={() => book.onOpen(a.n, a.i)}>
+                              {a.num}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </p>
+            );
+          })}
+        </div>
+      )}
+      {coming && (
+        <div className="arriving" aria-hidden="true">
+          {/* A paragraph that has come takes the place of one that was to come; the last of them stands for the one being written. */}
+          {TO_COME.slice(Math.min(coming.length, TO_COME.length - 1)).map((lines, i) => (
+            <div key={i}>
+              {lines.map((share, j) => (
+                <i key={j} style={{ width: `${share}%` }} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * What the reader asked of one document, marked in it and wrote about it, laid out as the document is: under each of
  * its sections their questions and highlights as they lie in it, what was asked about an answer beneath that answer.
  * It is there to be read when it is opened. "Add note" opens a place to write where they are in the document, and
  * what is written there stands among what they marked there; an AI sets it out if they want that, and sees nothing
  * else of theirs. Once they choose to edit they can change all of it, and add a note to a question or a highlight.
+ * What their questions come to, written up as one text, has a view of its own: that is the AI's, and not theirs to change.
  */
 export function Notebook({
   notes,
   questions,
+  wrapUp,
   sections,
   pages,
   onOpenQuestion,
@@ -273,6 +401,7 @@ export function Notebook({
 }: {
   notes: readonly Note[];
   questions: Question[];
+  wrapUp: WrapUpOf;
   /** The document's sections; null until they have been looked for. */
   sections: Section[] | null;
   /** The page each question is about, by its number. */
@@ -340,6 +469,10 @@ export function Notebook({
   const book: Book = { numbers, fixed: (id) => numbers.get(fixes.get(id) ?? ""), pages, onOpen: onOpenQuestion, onReword: (...to) => heard(onReword(...to)), onSay: (...to) => heard(onSay(...to)) };
   /** What the reader wrote in the notebook is shown with everything else only. */
   const writing = view === "everything";
+  /** What they asked and marked is listed, unless the view is of the text their questions come to. */
+  const listed = view !== "wrap-up";
+  /** Why that text could not be written is said where it stands. */
+  const amiss = error ?? (listed ? null : wrapUp.problem);
   const drafted: Note[] = writing && jot && jot !== "whole" ? [{ id: DRAFT, anchor: null, boxes: [], text: "", at: jot, made: "" }] : [];
   const { whole, parts } = notebookOf(view === "highlights" ? [] : questions, [...(writing ? notes : view === "questions" ? [] : highlights), ...drafted], sections ?? []);
   const shown = parts.filter(holds);
@@ -463,7 +596,7 @@ export function Notebook({
             <button className="btn primary" disabled={jot !== null} onClick={begin}>
               {t("Add note")}
             </button>
-            <button className="btn" onClick={() => (setError(editing ? unkept.current : null), still(() => setEditing((on) => !on)))}>
+            <button className="btn" disabled={view === "wrap-up" && !editing} onClick={() => (setError(editing ? unkept.current : null), still(() => setEditing((on) => !on)))}>
               {/* Both words are in it and one is shown: the button is as wide for either, so nothing beside it moves. */}
               <span className="either">
                 <span aria-hidden={editing || undefined}>{t("Edit")}</span>
@@ -482,14 +615,16 @@ export function Notebook({
           label={t("What the notebook shows")}
           value={view}
           options={[
-            { value: "everything", label: t("Everything") },
+            { value: "everything", label: t("Everything"), brief: t("All") },
             { value: "questions", label: t("Questions"), count: numbers.size },
             { value: "highlights", label: t("Highlights"), count: highlights.length },
+            { value: "wrap-up", label: t("Wrap-up") },
           ]}
           onChange={(to) => (localStorage.setItem(VIEW, to), setView(to as View))}
         />
       </header>
       <div className="leaves" ref={leaves}>
+        {view === "wrap-up" && <WrappedUp of={wrapUp} questions={questions} book={book} />}
         {writing && (whole.length > 0 || jot === "whole") && (
           <div className="whole">
             <h2>{t("Document note")}</h2>
@@ -501,9 +636,9 @@ export function Notebook({
             {jot === "whole" && composer}
           </div>
         )}
-        {view !== "highlights" && questions.length === 0 && (view === "questions" || notes.length === 0) && <p className="hint">{t("Your questions are listed here as you ask them.")}</p>}
-        {view !== "questions" && highlights.length === 0 && (view === "highlights" || questions.length + notes.length === 0) && <p className="hint">{t("Select a passage on the page and choose Highlight.")}</p>}
-        {shown.map(({ section, items }) => {
+        {listed && view !== "highlights" && questions.length === 0 && (view === "questions" || notes.length === 0) && <p className="hint">{t("Your questions are listed here as you ask them.")}</p>}
+        {listed && view !== "questions" && highlights.length === 0 && (view === "highlights" || questions.length + notes.length === 0) && <p className="hint">{t("Select a passage on the page and choose Highlight.")}</p>}
+        {(listed ? shown : []).map(({ section, items }) => {
           const list = items.length > 0 && <ol className="flow">{items.map(row)}</ol>;
           if (!section) return <Fragment key="">{list}</Fragment>;
           return (
@@ -518,11 +653,11 @@ export function Notebook({
           );
         })}
       </div>
-      {(error || notes.length + questions.length > 0) && (
+      {(amiss || notes.length + questions.length > 0) && (
         <div className="foot" ref={foot}>
-          {error && (
+          {amiss && (
             <p className="alert" role="alert">
-              {said(error)}
+              {said(amiss)}
             </p>
           )}
           <div className="acts">

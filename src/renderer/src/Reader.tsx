@@ -6,7 +6,7 @@ import { HIGHLIGHT_COLORS, isOffered, type HighlightColor } from "../../shared/n
 import type { Section } from "../../shared/sections";
 import { useRests } from "./useRests";
 import { idOf, reworded } from "../../shared/map";
-import type { Box, DocRecord, Mine, Note, NoteChange, Place, PointId } from "../../shared/types";
+import type { Box, DocRecord, Mine, Note, NoteChange, Place, PointId, Stated, WrapUp } from "../../shared/types";
 import { NO_AI } from "./ChooseHere";
 import { Conversation, OnePage, type Listed } from "./Conversation";
 import { TYPING } from "./Keys";
@@ -70,6 +70,13 @@ const sameWords = (n: Note, s: Selected): boolean => {
 
 export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, backLabel = t("Library"), onBack }: { id: string; page?: number; asked?: { n: number; i: number }; words?: string; /** The note that `page` is opened for. */ note?: number; claim?: string; backLabel?: string; onBack: () => void }) {
   const [record, setRecord] = useState<DocRecord | null>(null);
+  /** What the questions come to, written up; the finished paragraphs of the one that is being written now, null when none is; and why it last could not be. Kept here, since the notebook comes and goes while it is written. */
+  const [wrapUp, setWrapUp] = useState<WrapUp | null>(null);
+  const [coming, setComing] = useState<Stated[][] | null>(null);
+  const [unwrapped, setUnwrapped] = useState<string | null>(null);
+  /** The document that is open now: what was asked of another one is not shown in it. */
+  const openNow = useRef(id);
+  openNow.current = id;
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selected | null>(null);
@@ -204,6 +211,9 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
   useEffect(() => {
     let live = true;
     setRecord(null);
+    setWrapUp(null);
+    setComing(null);
+    setUnwrapped(null);
     setBytes(null);
     setError(null);
     setSelection(null);
@@ -238,7 +248,15 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
         const rec = await window.app.doc.record(id);
         if (!live) return;
         setRecord(rec);
+        setWrapUp(rec.wrapUp ?? null);
         setNotes(rec.notes ?? []);
+        // Being written when the document was left, it has gone on: it is waited for again, as if the reader had stayed.
+        void window.app.doc.wrappingUp(id).then(
+          (there) => {
+            if (there && live) void writeUp(there);
+          },
+          () => {},
+        );
         const at = noted === undefined ? undefined : rec.notes?.find((n) => n.id === noted)?.boxes[0];
         if (at) setGoTo({ page: at.page, y: at.y });
         // Before the questions are read from the record: some of it may be about them.
@@ -289,6 +307,27 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
     if (!answers) throw new Error(NO_AI);
     const kept = await window.app.doc.setOutNote(id, noteId, answers.id);
     if (kept) setNotes((ns) => ns.map((n) => (n.id === noteId ? kept : n)));
+  };
+  // One that is not being waited for is not begun by what is still told of it.
+  useEffect(() => window.app.doc.onWrappingUp((far) => far.docId === id && setComing((had) => had && far.text)), [id]);
+  /**
+   * Has the AI that answers write up what the questions come to. One that is on its way is waited for, with what there
+   * is of it already. What there was stays when it is called off, and when it cannot be written, which the notebook
+   * then gives the reason for.
+   */
+  const writeUp = async (there: Stated[][] = []) => {
+    setComing(there);
+    setUnwrapped(null);
+    try {
+      const answers = (await window.app.providers.list()).find((p) => p.chosen);
+      if (!answers) throw new Error(NO_AI);
+      const made = await window.app.doc.wrapUp(id, answers.id);
+      if (made && openNow.current === id) setWrapUp(made);
+    } catch (e) {
+      if (openNow.current === id) setUnwrapped(message(e));
+    } finally {
+      if (openNow.current === id) setComing(null);
+    }
   };
   const changeNote = async (noteId: number, change: NoteChange) => {
     const kept = await window.app.doc.editNote(id, noteId, change);
@@ -705,6 +744,7 @@ export function Reader({ id, page, asked: lookedFor, words, note: noted, claim, 
           <Notebook
             notes={notes}
             questions={map.questions}
+            wrapUp={{ text: wrapUp, coming, problem: unwrapped, onWrite: () => void writeUp(), onStop: () => void window.app.doc.stopWrapUp(id).catch(() => {}) }}
             sections={sections}
             pages={Object.fromEntries(questions.map((q) => [q.n, q.page]))}
             onOpenQuestion={goToQuestion}

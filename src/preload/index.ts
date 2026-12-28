@@ -1,8 +1,8 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { ASK_UPDATE, MAP_UPDATE, SHOW_KEYS, SUGGESTING, SPEECH_PROGRESS, UPDATE, type AppApi, type Channel, type Reply, type SpeechProgress, type Update } from "../shared/api";
-import { TRANSLATING, TRANSLATION_PROGRESS } from "../shared/api";
+import { TRANSLATING, TRANSLATION_PROGRESS, WRAPPING_UP } from "../shared/api";
 import type { Translating, TranslationProgress } from "../shared/translation";
-import type { AskUpdate, MapUpdate } from "../shared/types";
+import type { AskUpdate, MapUpdate, WrapUpSoFar } from "../shared/types";
 
 async function call<T>(channel: Channel, ...args: unknown[]): Promise<T> {
   const reply = (await ipcRenderer.invoke(channel, ...args)) as Reply<T>;
@@ -54,6 +54,14 @@ const api: AppApi = {
     removeNote: (id, noteId) => call("doc:removeNote", id, noteId),
     restoreNote: (id, noteId) => call("doc:restoreNote", id, noteId),
     setOutNote: (id, noteId, providerId) => call("doc:setOutNote", id, noteId, providerId),
+    wrapUp: (id, providerId) => call("doc:wrapUp", id, providerId),
+    wrappingUp: (id) => call("doc:wrappingUp", id),
+    stopWrapUp: (id) => call("doc:stopWrapUp", id),
+    onWrappingUp: (cb) => {
+      const listener = (_event: unknown, far: WrapUpSoFar) => cb(far);
+      ipcRenderer.on(WRAPPING_UP, listener);
+      return () => void ipcRenderer.removeListener(WRAPPING_UP, listener);
+    },
     remove: (id) => call("doc:remove", id),
     looks: (id) => call("doc:looks", id),
     keepLook: (id, page, picture) => call("doc:keepLook", id, page, picture),
@@ -154,10 +162,8 @@ const api: AppApi = {
     remove: (id) => call("pictures:remove", id),
   },
   paintings: {
-    kept: () => call("paintings:kept"),
-    get: (key) => call("paintings:get", key),
-    bring: (key) => call("paintings:bring", key),
-    keep: (key, picture) => call("paintings:keep", key, picture),
+    small: (key) => call("paintings:small", key),
+    large: (key) => call("paintings:large", key),
   },
   updates: {
     state: () => call("updates:state"),

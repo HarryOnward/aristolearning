@@ -7,14 +7,14 @@ export const fromPhone = (name: string) => /\.hei[cf]$/i.test(name);
 /** The longest side of the copy that is kept: as much as a large screen shows of it when it is held up. */
 const LONGEST = 2560;
 
-/** A small copy of a picture, as a JPEG's data address. Rejects what is not a picture. */
-export async function small(from: Blob | string): Promise<string> {
+/** A small copy of a picture, as a JPEG's data address, its longest side no longer than `longest`. Rejects what is not a picture. */
+export async function small(from: Blob | string, longest = LONGEST): Promise<string> {
   const src = typeof from === "string" ? from : URL.createObjectURL(from);
   try {
     const img = new Image();
     img.src = src;
     await img.decode();
-    const by = Math.min(1, LONGEST / Math.max(img.naturalWidth, img.naturalHeight));
+    const by = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
     const el = document.createElement("canvas");
     [el.width, el.height] = [Math.max(1, Math.round(img.naturalWidth * by)), Math.max(1, Math.round(img.naturalHeight * by))];
     const pen = el.getContext("2d")!;

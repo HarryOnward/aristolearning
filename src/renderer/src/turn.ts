@@ -26,6 +26,14 @@ export function which(count: number, now: number, kept: Turn | null, first?: num
   return ((first ?? today) + (kept?.day === today ? kept.by : 0)) % count;
 }
 
+/**
+ * Which of `count` paintings is a day's own: the first of them on the day they were first seen on this computer,
+ * and one further on each day after it, round to the first again. A clock set back still gives one of them.
+ */
+export function ofDay(today: number, first: number, count: number): number {
+  return (((today - first) % count) + count) % count;
+}
+
 /** How far to go today for the painting at `index` to be the one on the ground. */
 export function towards(index: number, count: number, now: number, first?: number): Turn {
   const today = day(now);

@@ -8,13 +8,14 @@ import { PlaceService } from "../core/place";
 import { Readings } from "../core/reading-log";
 import { SuggestService, type Suggesting } from "../core/suggest";
 import { TranslateService } from "../core/translate";
-import { TRANSLATING, TRANSLATION_PROGRESS } from "../shared/api";
+import { TRANSLATING, TRANSLATION_PROGRESS, WRAPPING_UP } from "../shared/api";
 import type { Translating, TranslationProgress } from "../shared/translation";
 import { isLanguage, language, speak, type Language } from "../shared/i18n";
 import { lettersOf, readerAsksIn } from "../shared/language";
 import { isCover } from "../shared/covers";
 import { TopicService } from "../core/topics";
 import { TidyService } from "../core/tidy";
+import { WrapUpService } from "../core/wrap-up";
 import { Importer } from "../core/convert/importer";
 import type { Press } from "../core/convert/press";
 import { Library } from "../core/library";
@@ -29,13 +30,13 @@ import { SAMPLE_RATE, SILENCE, loudest, type Transcriber } from "../core/speech/
 import { ASK_UPDATE, MAP_UPDATE, SUGGESTING, SPEECH_PROGRESS, type AppApi, type Channel, type ProviderInfo, type Readiness, type Reply, type SpeechProgress, type SpeechStatus, type Update } from "../shared/api";
 import { asPainting, museumPage } from "../core/convert/painting";
 import { PageLooks } from "../core/looks";
-import { Daily, type FetchPicture } from "../core/daily";
+import { Paintings, forgetFetched } from "../core/paintings";
 import { Pictures } from "../core/pictures";
 import { binName } from "../shared/bin";
 import { isHighlightColor } from "../shared/notes";
 import { GROUND } from "../shared/map";
 import { dayOf } from "../shared/readings";
-import type { AddOutcome, AskInput, AskUpdate, Box, ExportAs, Level, MapUpdate, Mine, Move, NoteChange, NoteInput, Place, PointId, TopicsView } from "../shared/types";
+import type { AddOutcome, AskInput, AskUpdate, Box, ExportAs, Level, MapUpdate, Mine, Move, NoteChange, NoteInput, Place, PointId, TopicsView, WrapUpSoFar } from "../shared/types";
 import type { Section } from "../shared/sections";
 
 /** The parts of Electron the app's services need, so this file stays free of Electron itself. */
@@ -46,6 +47,7 @@ export interface Host {
   send(channel: typeof ASK_UPDATE, update: AskUpdate): void;
   send(channel: typeof MAP_UPDATE, update: MapUpdate): void;
   send(channel: typeof SUGGESTING, made: Suggesting): void;
+  send(channel: typeof WRAPPING_UP, far: WrapUpSoFar): void;
   send(channel: typeof SPEECH_PROGRESS, progress: SpeechProgress): void;
   /** Asks the system for the microphone, showing its own prompt the first time. */
   allowMicrophone(): Promise<boolean>;
@@ -63,8 +65,6 @@ export interface Host {
   trash(path: string): Promise<void>;
   /** Has the system open a picture the page cannot, and gives it as a JPEG. Rejects where the system cannot either. */
   toJpeg(path: string): Promise<Uint8Array>;
-  /** Asks a museum for a picture. */
-  fetchPicture: FetchPicture;
   /** Opens a web address in the reader's own browser. */
   openOutside(url: string): Promise<void>;
   /** Brings the app back in front of the browser the reader was sent to. */
@@ -208,7 +208,7 @@ export function liesIn(folder: string, other: string, path: Pick<typeof import("
 }
 
 /** Connects the interface's calls to the library, the records and the ask service. */
-export async function startServices(host: Host, opts: { settingsFile: string; /** Where pictures of documents' pages are kept. */ looksRoot: string; libraryRoot: string | null; usualRoot: string; /** The folder the app itself is in. A new version, and taking the app away, empty all of it. */ ownFolder?: string; /** The language the system is in: the interface's, until the reader chooses. */ system?: Language; providers: Record<string, Provider>; speech: SpeechSetup; /** What time it is: the system's, unless a test says. */ now?: () => Date }): Promise<Services> {
+export async function startServices(host: Host, opts: { settingsFile: string; /** The folder of the paintings' pictures the app comes with. */ paintings: string; /** Where pictures of documents' pages are kept. */ looksRoot: string; libraryRoot: string | null; usualRoot: string; /** The folder the app itself is in. A new version, and taking the app away, empty all of it. */ ownFolder?: string; /** The language the system is in: the interface's, until the reader chooses. */ system?: Language; providers: Record<string, Provider>; speech: SpeechSetup; /** What time it is: the system's, unless a test says. */ now?: () => Date }): Promise<Services> {
   const { speech } = opts;
   // Where this fails, on a full disk say, the reader is offered the download, which says what is wrong.
   const brought = speech.came ? bringModel(speech.came, speech.root, speech.model).catch((e) => console.error("The speech model could not be put in place:", e)) : Promise.resolve();
@@ -225,6 +225,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   let map: PlaceService | null = null;
   let explain: ExplainService | null = null;
   let tidy: TidyService | null = null;
+  let wrapUps: WrapUpService | null = null;
   let topics: TopicService | null = null;
   let readings: Readings | null = null;
   const now = opts.now ?? (() => new Date());
@@ -238,6 +239,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     map = new PlaceService(lib, opts.providers);
     explain = new ExplainService(lib, opts.providers, () => new Date());
     tidy = new TidyService(lib, opts.providers);
+    wrapUps = new WrapUpService(lib, opts.providers, () => new Date(), (far) => host.send(WRAPPING_UP, far));
     topics = new TopicService(lib, opts.providers);
     readings = new Readings(lib, cols);
   };
@@ -270,6 +272,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
   const stopAll = async () => {
     signing.forEach((s) => s.stop());
     tidy?.stopAll();
+    wrapUps?.stopAll();
     await Promise.all([ask?.stopAll(), suggest?.stopAll(), translate?.stopAll(), map?.stopAll(), explain?.stopAll(), topics?.stopAll()]);
   };
   const settings = await loadSettings(opts.settingsFile);
@@ -320,7 +323,9 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
 
   // The app's own and not the library's: they are there before a library is chosen, and whichever is.
   const pictures = new Pictures(join(dirname(opts.settingsFile), "pictures"));
-  const daily = new Daily(join(dirname(opts.settingsFile), "paintings"), host.fetchPicture);
+  const paintings = new Paintings(opts.paintings);
+  // Nothing waits on this and nothing is lost where it fails: the next start tries again.
+  await forgetFetched(join(dirname(opts.settingsFile), "paintings")).catch(() => undefined);
   const toldOfMap = (u: MapUpdate) => host.send(MAP_UPDATE, u);
   const library = (): Library => {
     if (!lib) throw new Error(NO_LIBRARY);
@@ -487,7 +492,7 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       const lib = library();
       if (typeof id !== "string") throw new Error("That document could not be understood by the app.");
       const dir = await lib.existing(id);
-      await Promise.all([ask?.stop(id), suggest?.stop(id), translate?.stop(id), explaining().hush(id)]);
+      await Promise.all([ask?.stop(id), suggest?.stop(id), translate?.stop(id), wrapUps?.stop(id), explaining().hush(id)]);
       await toTrash("document", dir);
       await looks.forget(id).catch(() => {});
     },
@@ -509,6 +514,13 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
       library();
       return tidy!.setOut(String(id), noteId as number, providerId);
     },
+    "doc:wrapUp": async (id, providerId) => {
+      if (typeof id !== "string" || typeof providerId !== "string") throw new Error("That request could not be understood by the app.");
+      library();
+      return wrapUps!.write(id, providerId);
+    },
+    "doc:wrappingUp": async (id) => (library(), wrapUps!.writing(String(id))),
+    "doc:stopWrapUp": async (id) => (library(), wrapUps!.stop(String(id))),
     "doc:removeNote": async (id, noteId) => library().removeNote(String(id), Number(noteId)),
     "doc:restoreNote": async (id, noteId) => library().restoreNote(String(id), Number(noteId)),
     "doc:record": async (id) => loadRecord(library().dir(String(id))),
@@ -681,10 +693,8 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     "pictures:remove": async (id) => {
       await toTrash("picture", await pictures.existing(id));
     },
-    "paintings:kept": () => daily.kept(),
-    "paintings:get": (key) => daily.get(key),
-    "paintings:bring": (key) => daily.bring(key),
-    "paintings:keep": (key, picture) => daily.keep(key, picture, new Date()),
+    "paintings:small": (key) => paintings.small(key),
+    "paintings:large": (key) => paintings.large(key),
     "updates:state": async () => host.updates.state(),
     "updates:get": async () => (host.updates.state()?.how === "restart" ? host.updates.restart() : host.openOutside(DOWNLOADS)),
     // The page asks for an address to be opened outside, and what a page asks for is not to be trusted: only a
@@ -751,5 +761,5 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
 
 // Keeps the channel table and the interface's API in step: a method added to one and not the other fails to compile.
 type Flat = { [G in keyof AppApi]: { [M in keyof AppApi[G]] : `${G & string}:${M & string}` }[keyof AppApi[G]] }[keyof AppApi];
-type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "translate:onTranslating" | "translate:onProgress" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
+type _Check = Exclude<Flat, Channel | "ask:onUpdate" | "ask:onSuggesting" | "doc:onWrappingUp" | "translate:onTranslating" | "translate:onProgress" | "map:onUpdate" | "speech:onProgress" | "keys:onShow" | "updates:onChange" | "whole:scale"> extends never ? (Exclude<Channel, Flat> extends never ? true : never) : never;
 export const _channelsMatchApi: _Check = true;

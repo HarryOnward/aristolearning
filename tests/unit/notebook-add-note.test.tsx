@@ -14,6 +14,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** The questions have not been written up, and nothing here asks for it. */
+const NO_WRAP_UP = { text: null, coming: null, problem: null, onWrite: () => {}, onStop: () => {} };
 const box = (page: number, y: number) => [{ page, x: 0.1, y, w: 0.2, h: 0.02 }];
 const mark = (id: number, page: number, y: number, text = ""): Note => ({ id, anchor: { page, quote: `passage ${id}` }, boxes: box(page, y), text, made: "2026-12-25T09:00:00.000Z" });
 const wrote = (id: number, page: number, y: number, text: string, more: Partial<Note> = {}): Note => ({ id, anchor: null, boxes: [], at: { page, y }, text, made: "2026-12-25T09:00:00.000Z", ...more });
@@ -41,7 +43,7 @@ function opened(notes: Note[], { at = { page: 5, y: 0.5 } as Place | null, quest
   };
   render(
     <Reading.Provider value={{ id: "doc" } as never}>
-      <Notebook notes={notes} questions={questions} sections={sections} pages={{}} large={false} place={() => at} {...on} />
+      <Notebook wrapUp={NO_WRAP_UP} notes={notes} questions={questions} sections={sections} pages={{}} large={false} place={() => at} {...on} />
     </Reading.Provider>,
   );
   return on;

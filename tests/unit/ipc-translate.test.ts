@@ -28,7 +28,7 @@ describe("translations, through the app's services", () => {
   };
   const settingsFile = () => join(tmp, "settings.json");
   const start = async ({ providers = { fake: createFake() }, library = true, system = "en" }: { providers?: Record<string, Provider>; library?: boolean; system?: Language } = {}) => {
-    const services = await startServices(host, { looksRoot: join(tmp, "looks"), settingsFile: settingsFile(), libraryRoot: library ? join(tmp, "lib") : null, usualRoot: join(tmp, "Documents"), system, providers, speech: { root: join(tmp, "models"), model: { id: "none", name: "None", source: "", revision: "", files: [] }, needsModel: false, fetchFile: async () => ({ ok: false, status: 404, body: null }), engine: { transcribe: async () => "" } } });
+    const services = await startServices(host, { looksRoot: join(tmp, "looks"), settingsFile: settingsFile(), paintings: join(tmp, "came"), libraryRoot: library ? join(tmp, "lib") : null, usualRoot: join(tmp, "Documents"), system, providers, speech: { root: join(tmp, "models"), model: { id: "none", name: "None", source: "", revision: "", files: [] }, needsModel: false, fetchFile: async () => ({ ok: false, status: 404, body: null }), engine: { transcribe: async () => "" } } });
     going.push(services);
     return services;
   };

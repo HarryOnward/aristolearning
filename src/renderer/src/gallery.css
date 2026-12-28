@@ -1,0 +1,328 @@
+/* All the pictures, on a card of the same glass as the cards for the language and the AI: it lies on the ground, in
+   the middle of the window. The rest of the window can still be taken hold of along its top. */
+.gallery-ground {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.gallery-ground::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 44px;
+  content: "";
+  -webkit-app-region: drag;
+}
+
+/* While the card is there the library's sheet is not: the ground is what lies under it. */
+.gallery-open .library.sheet {
+  opacity: 0;
+}
+
+/* It keeps one size, whatever is on it, so that nothing moves as pictures come or one of them is opened. */
+.gallery {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100vw - 96px);
+  height: min(640px, 100vh - 96px);
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 42%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), var(--float);
+  backdrop-filter: blur(14px) saturate(1.7);
+  transition: opacity 240ms var(--ease), transform 320ms var(--ease);
+}
+
+/* It holds the keyboard as it opens, but it is not itself something to press. */
+.gallery:focus-visible {
+  outline: none;
+}
+
+@starting-style {
+  .gallery {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.gallery header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 58px;
+  padding: 0 12px 0 20px;
+}
+
+.gallery h1 {
+  margin: 0 auto 0 0;
+  font-size: var(--lead);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* Back to all of them, where the card's name was. */
+.gallery .back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto 0 -10px;
+  padding: 7px 12px 7px 8px;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.gallery .back:hover {
+  background: var(--tint);
+}
+
+/* A new painting every day, or the one picture that was chosen: a switch, with what it does said beside it. */
+.gallery .daily {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--ink);
+  font-size: var(--small);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.gallery .daily .track {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: rgb(27 28 32 / 24%);
+  transition: background-color 160ms ease;
+}
+
+.gallery .daily .track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgb(27 28 32 / 30%);
+  content: "";
+  transition: transform 160ms var(--ease);
+}
+
+.gallery .daily[aria-checked="true"] .track {
+  background: var(--ink);
+}
+
+.gallery .daily[aria-checked="true"] .track::after {
+  transform: translateX(12px);
+}
+
+.gallery :is(.daily, .back, .tile, a):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.gallery-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* All of them: the reader's own, then the paintings. */
+.gallery-all {
+  height: 100%;
+  overflow-y: auto;
+  padding: 2px 20px 22px;
+}
+
+/* While one is opened large the others keep their place behind it, out of sight and out of reach. */
+.gallery-all[inert] {
+  visibility: hidden;
+}
+
+.gallery section + section {
+  margin-top: 22px;
+}
+
+.gallery h2 {
+  margin: 0 0 10px;
+  color: var(--ink-2);
+  font-size: var(--small);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.gallery .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+}
+
+/* A picture's place is there before the picture is: nothing moves as they come. */
+.gallery .tile {
+  display: block;
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--tint);
+  box-shadow: 0 0 0 1px rgb(27 28 32 / 8%);
+  cursor: pointer;
+  transition: transform 160ms var(--ease), box-shadow 160ms ease;
+}
+
+.gallery .tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 220ms ease;
+}
+
+@starting-style {
+  .gallery .tile img {
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gallery .tile:hover:not(:disabled) {
+    box-shadow: 0 0 0 1px rgb(27 28 32 / 8%), 0 6px 14px -6px rgb(27 28 32 / 45%);
+    transform: translateY(-1px);
+  }
+}
+
+.gallery .tile:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* The one that is on the ground. */
+.gallery .tile[aria-current] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The place more of the reader's own are added from. */
+.gallery .tile.add {
+  display: grid;
+  place-items: center;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+
+.gallery .tile.add:hover:not(:disabled) {
+  background: var(--tint-2);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.gallery .tile.add:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* One of them, as large as the card has room for, and whole. */
+.gallery-one {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 180ms ease;
+}
+
+@starting-style {
+  .gallery-one {
+    opacity: 0;
+  }
+}
+
+.gallery-one .stage {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 20px 0;
+}
+
+.gallery-one .stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 18px rgb(27 28 32 / 24%));
+}
+
+.gallery-one footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px 18px;
+}
+
+/* What it is called and who painted it, on one line each, cut short where the card is narrow. */
+.gallery-one .what {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--small);
+  line-height: 20px;
+}
+
+.gallery-one .what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-one .what :is(a, .own) {
+  justify-self: start;
+  max-width: 100%;
+  color: var(--ink);
+  font-size: var(--body);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.gallery-one .what a {
+  text-decoration: underline;
+  text-decoration-color: rgb(27 28 32 / 25%);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
+}
+
+.gallery-one .what a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.gallery-one .what .by {
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery,
+  .gallery .tile,
+  .gallery .daily .track::after {
+    transition: opacity 200ms ease;
+  }
+
+  @starting-style {
+    .gallery {
+      transform: none;
+    }
+  }
+
+  .gallery .tile:hover:not(:disabled),
+  .gallery .tile:active:not(:disabled) {
+    transform: none;
+  }
+}

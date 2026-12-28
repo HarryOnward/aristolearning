@@ -170,7 +170,7 @@ export function TurnView({ turn, arriving, corrected, collection, onPage }: { tu
             <List key={`${i}.${j}`} role="list" data-under={under} style={{ "--mark": Math.max(...b.lines.map((l) => l.mark!.length)) } as CSSProperties}>
               {b.lines.map((l, k) => (
                 <li key={k}>
-                  <span className="mark">{l.mark}</span>
+                  <span className="list-mark">{l.mark}</span>
                   <span>
                     <Set text={l.text} collection={collection} onPage={onPage} />
                   </span>

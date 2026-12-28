@@ -36,6 +36,22 @@ export interface PlacingRequest {
   wanted: PointId[];
 }
 
+/** The questions a reader has asked of a document and the answers they were given, for writing up as one text what they come to (see shared/wrap-up.ts). */
+export interface WrappingRequest {
+  title: string;
+  /** Those that were answered, in the order they were asked, each by the number the reader knows it by. */
+  questions: {
+    num: number;
+    /** As it was asked: the reader's own wording of it for the map or the notebook is theirs alone. */
+    question: string;
+    answer: string;
+    /** The question whose answer it was asked about. */
+    under?: number;
+    /** The earlier question whose answer this one's puts right. */
+    corrects?: number;
+  }[];
+}
+
 /** Documents of the library, to be sorted into topics. */
 export interface SortingRequest {
   /** How many documents the library holds. */
@@ -113,6 +129,11 @@ export interface AskRequest {
   tidying?: { note: string };
   /** Set when what is wanted is which topics some of the library's documents belong under, as JSON. A small request, like `placing`: all it needs is here. */
   sorting?: SortingRequest;
+  /**
+   * Set when what is wanted is the reader's questions written up as one text, as plain text. All it needs is here: it is
+   * given no document, so that the text says nothing the answers did not.
+   */
+  wrapping?: WrappingRequest;
   /** Set when what is wanted is a page in another language, `language`. It needs no document and no tools, and is answered by the model that answers questions. */
   translating?: TranslatingRequest;
   /**

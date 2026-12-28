@@ -65,6 +65,12 @@ describe("partial messages", () => {
     expect(parseStreamLine(event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "'ll read both" } }))).toEqual([{ type: "delta", text: "'ll read both" }]);
   });
 
+  it("says when its maker has stopped an answer, and nothing where a message ends as it should", () => {
+    const ends = (stop_reason: string, stop_details: unknown = null) => event({ type: "message_delta", delta: { stop_reason, stop_sequence: null, stop_details }, usage: { output_tokens: 136 } });
+    expect(parseStreamLine(ends("refusal", { type: "refusal", category: "reasoning_extraction", explanation: "This request was blocked." }))).toEqual([{ type: "refused" }]);
+    expect(parseStreamLine(ends("end_turn"))).toEqual([]);
+  });
+
   it("reports the start of a block of text", () => {
     expect(parseStreamLine(event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }))).toEqual([{ type: "textStart" }]);
   });

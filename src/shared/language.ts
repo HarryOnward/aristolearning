@@ -6,9 +6,12 @@ export type Letters = (typeof LETTERS)[number];
 
 const many = (text: string, what: RegExp): number => text.match(what)?.length ?? 0;
 
+/** The text without what it quotes. */
+export const unquoted = (text: string): string => text.replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|«[^»]*»|„[^“”]*[“”]/g, " ");
+
 /** What a question quotes from the text is in the text's language, not the reader's. */
 export function lettersOf(question: string): Letters {
-  const own = question.replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|«[^»]*»|„[^“”]*[“”]/g, " ");
+  const own = unquoted(question);
   const kana = many(own, /[\p{Script=Hiragana}\p{Script=Katakana}]/gu);
   const hangul = many(own, /\p{Script=Hangul}/gu);
   if (kana + hangul + many(own, /\p{Script=Han}/gu) <= many(own, /\p{Script=Latin}+/gu)) return "latin";

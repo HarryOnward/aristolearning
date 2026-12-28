@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DocRecord, Question } from "../../src/shared/types";
+import type { DocRecord, Question, WrapUp } from "../../src/shared/types";
 import { leaveNote, leavePlace, unsavedNotes } from "../../src/renderer/src/left";
 import { stubApp } from "./helpers/app-stub";
 
@@ -764,5 +764,128 @@ describe("the size of the text", () => {
     expect(size()).toBe("1");
     expect(fireEvent.keyDown(document.body, { key: "-" })).toBe(true);
     expect(size()).toBe("1");
+  });
+});
+
+describe("the questions written up", () => {
+  const asked = (n: number, question: string, answer: string): Question => ({ n, anchor: null, turns: [{ question, answer, status: "done", provider: "fake", asked: `2026-12-28T09:0${n}:00.000Z`, stands: { level: 0, under: null, by: "ai" } }] });
+  const QUESTIONS = [asked(1, "Why eight heads?", "Eight did best."), asked(2, "What is a head?", "One reader of the sentence.")];
+  const WRITTEN: WrapUp = { text: [[{ says: "A head reads the sentence once,", on: ["2"] }, { says: "and eight of them did best.", on: ["1"] }]], from: ["1", "2"], provider: "fake", made: "2026-12-28T09:05:00.000Z" };
+  async function open(over: Partial<DocRecord> = {}) {
+    const { app, pushWrapUp } = stubApp();
+    app.doc.record.mockResolvedValue(record({ questions: QUESTIONS, ...over }));
+    app.doc.bytes.mockResolvedValue(new Uint8Array(7));
+    return Object.assign(app, { pushWrapUp });
+  }
+  /** The document, with its notebook open where the questions are written up. */
+  async function shown() {
+    render(<Reader id="d" onBack={() => {}} />);
+    await screen.findByTestId("pdf");
+    await userEvent.click(screen.getByRole("button", { name: /^Notebook/ }));
+    await userEvent.click(within(screen.getByRole("group", { name: "What the notebook shows" })).getByRole("button", { name: "Wrap-up" }));
+  }
+  const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  const text = () => document.querySelector(".wrap-up .text")?.textContent ?? null;
+
+  it("are written up by the AI that answers when the reader asks for it, which goes on while the notebook is put away", async () => {
+    const app = await open();
+    let come!: (made: WrapUp) => void;
+    app.doc.wrapUp.mockReturnValueOnce(new Promise((resolve) => (come = resolve)));
+    await shown();
+    expect(text()).toBeNull();
+    await press("Generate");
+    await waitFor(() => expect(app.doc.wrapUp).toHaveBeenCalledExactlyOnceWith("d", "fake"));
+    expect(screen.getByRole("status").textContent).toBe("Writing it up…");
+    // Put away and taken out again, it is still being written, and is not asked for again.
+    await userEvent.click(within(document.querySelector<HTMLElement>("#notebook")!).getByRole("button", { name: "Close" }));
+    expect(document.querySelector("#notebook")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^Notebook/ }));
+    expect(screen.getByRole("status").textContent).toBe("Writing it up…");
+    come(WRITTEN);
+    await waitFor(() => expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1"));
+    expect(app.doc.wrapUp).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".wrap-up .about")!.textContent).toBe("Written from 2 questions.");
+  });
+
+  it("are shown as they were kept, when the document is opened again", async () => {
+    const app = await open({ wrapUp: WRITTEN });
+    await shown();
+    expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1");
+    expect(app.doc.wrapUp).not.toHaveBeenCalled();
+  });
+
+  it("are waited for again when they were being written while the document was left, with what there is of them already", async () => {
+    const app = await open();
+    let come!: (made: WrapUp) => void;
+    app.doc.wrappingUp.mockResolvedValue([[{ says: "A head reads the sentence once.", on: ["2"] }]]);
+    app.doc.wrapUp.mockReturnValueOnce(new Promise((resolve) => (come = resolve)));
+    await shown();
+    await waitFor(() => expect(text()).toBe("A head reads the sentence once.2"));
+    expect(screen.getByRole("status").textContent).toBe("Writing it up…");
+    expect(app.doc.wrapUp).toHaveBeenCalledExactlyOnceWith("d", "fake");
+    come(WRITTEN);
+    await waitFor(() => expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("are shown as they are written, this document's alone, and what comes of them is what was written last", async () => {
+    const app = await open();
+    let come!: (made: WrapUp) => void;
+    app.doc.wrapUp.mockReturnValueOnce(new Promise((resolve) => (come = resolve)));
+    await shown();
+    await press("Generate");
+    await waitFor(() => expect(app.doc.wrapUp).toHaveBeenCalled());
+    const first = [{ says: "A head reads the sentence once.", on: ["2"] }];
+    act(() => app.pushWrapUp({ docId: "another", text: [[{ says: "Of another document.", on: ["1"] }]] }));
+    expect(text()).toBeNull();
+    act(() => app.pushWrapUp({ docId: "d", text: [first] }));
+    expect(text()).toBe("A head reads the sentence once.2");
+    act(() => app.pushWrapUp({ docId: "d", text: [first, [{ says: "Eight did best.", on: ["1"] }]] }));
+    expect(text()).toBe("A head reads the sentence once.2Eight did best.1");
+    come(WRITTEN);
+    await waitFor(() => expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1"));
+    // One that is told of late does not begin it again.
+    act(() => app.pushWrapUp({ docId: "d", text: [first] }));
+    expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("can be called off while they are written, which leaves the text there was, and nothing to be told of", async () => {
+    const app = await open({ wrapUp: { ...WRITTEN, from: ["1"] } });
+    let over!: (made: null) => void;
+    app.doc.wrapUp.mockReturnValueOnce(new Promise((resolve) => (over = resolve)));
+    app.doc.stopWrapUp.mockImplementation(async () => over(null));
+    await shown();
+    await press("Refresh");
+    await waitFor(() => expect(app.doc.wrapUp).toHaveBeenCalled());
+    expect(text()).toBeNull();
+    await press("Cancel");
+    expect(app.doc.stopWrapUp).toHaveBeenCalledExactlyOnceWith("d");
+    await waitFor(() => expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+  });
+
+  it("stay as they were when they cannot be written again, and the notebook says why", async () => {
+    const app = await open({ wrapUp: { ...WRITTEN, from: ["1"] } });
+    app.doc.wrapUp.mockRejectedValueOnce(new Error("Claude is not signed in."));
+    await shown();
+    await press("Refresh");
+    expect((await screen.findByRole("alert")).textContent).toBe("Claude is not signed in.");
+    expect(text()).toBe("A head reads the sentence once,2 and eight of them did best.1");
+    // Asked for again, what went wrong the time before is no longer said.
+    app.doc.wrapUp.mockResolvedValueOnce(WRITTEN);
+    await press("Refresh");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(document.querySelector(".wrap-up .about")!.textContent).toBe("Written from 2 questions.");
+  });
+
+  it("are not asked for while no AI has been chosen, and the notebook says so", async () => {
+    const app = await open();
+    app.providers.list.mockResolvedValue([{ id: "fake", name: "Fake", chosen: false, model: null }]);
+    await shown();
+    await press("Generate");
+    expect((await screen.findByRole("alert")).textContent).toBe("No AI has been chosen yet.");
+    expect(app.doc.wrapUp).not.toHaveBeenCalled();
   });
 });

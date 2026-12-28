@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createClaudeCode } from "../../src/core/providers/claude-code";
-import { COLLECTION_SYSTEM_PROMPT, SYSTEM_PROMPT, TRANSLATING_SYSTEM_PROMPT, buildPrompt } from "../../src/core/prompt";
+import { COLLECTION_SYSTEM_PROMPT, SYSTEM_PROMPT, TRANSLATING_SYSTEM_PROMPT, WRAPPING_SYSTEM_PROMPT, buildPrompt } from "../../src/core/prompt";
 import type { AskRequest } from "../../src/core/providers/types";
 import type { AskEvent } from "../../src/shared/types";
-import { DELTA, FakeChild, INIT, line, RESULT, TEXT, TEXT_START, TOOL_START } from "./helpers/fake-child";
+import { DELTA, FakeChild, INIT, line, REFUSED, RESULT, TEXT, TEXT_START, THINK_START, TOOL_START } from "./helpers/fake-child";
 
 const req: AskRequest = { cwd: "/lib/doc", textFile: "/lib/doc/text.txt", anchor: { page: 1, quote: "Alpha" }, pageText: "Alpha page one", thread: [], question: "What is this?" };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -342,6 +342,22 @@ describe("the Claude Code provider", () => {
     expect(flag("--system-prompt")).toContain("as JSON");
   });
 
+  it("writes the questions up with the message alone: no tools, and thought about first, by the model that answered them", async () => {
+    const { child, spawn, provider } = setup();
+    const wrapping = { title: "T", questions: [{ num: 1, question: "Why?", answer: "So." }] };
+    // It has the document's file and a passage with it here, to show that neither is opened or sent.
+    const run = provider.ask({ ...req, question: "", wrapping }, () => {});
+    await tick();
+    child.close(0);
+    await run.done;
+    const [, args, opts] = spawn.mock.calls[0] as unknown as [string, string[], { env?: Record<string, string> }];
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    expect([flag("--effort"), flag("--tools"), args.includes("--model"), args.includes("--input-format")]).toEqual(["medium", "", false, false]);
+    expect(flag("--system-prompt")).toBe(WRAPPING_SYSTEM_PROMPT);
+    expect(opts.env?.["MAX_THINKING_TOKENS"]).toBeUndefined();
+    expect(child.sent).toBe(buildPrompt({ ...req, question: "", wrapping }));
+  });
+
   // It has the document's file and a passage with it here, to show that neither is opened or sent.
   const page: AskRequest = { ...req, question: "", language: "Simplified Chinese", translating: { title: "T", page: 2, text: "Beta page two", before: "", after: "" } };
 
@@ -650,5 +666,209 @@ describe("the Claude Code provider", () => {
     expect([await model(req), await model(small)]).toEqual(["haiku", "haiku"]);
     provider.use(null);
     expect([await model(req), await model(small)]).toEqual([null, "opus"]);
+  });
+});
+
+/** What Opus 5.5 wrote before its answers to questions in Chinese, or in their place, 2026-12-23 and 2026-12-28. */
+describe("an answer to a question in Chinese that does not begin as one", () => {
+  const NOTES = "学业:\nAnswer in Chinese, everyday words, ~100 words. Key point: anything at ordinary temperature radiates; leaves at roughly";
+  const ANSWER = "能送回来，而且不用很烫。树叶和夜里的空气差不多一样温。";
+
+  /** Puts the question. Each program started for it writes the next of `runs` and ends; one that is stopped ends too, as it does when killed. */
+  async function asked(runs: string[][], over: Partial<AskRequest> = {}, chosen: string | null = null) {
+    const children: FakeChild[] = [];
+    const spawn = vi.fn((..._a: unknown[]) => (children.push(new FakeChild()), children.at(-1) as never));
+    const provider = createClaudeCode({ spawn, findCli: async () => "/x/claude", read: async () => "=== Page 1 ===\nThe whole essay.", emptyDir: async () => "/tmp/empty" });
+    provider.use(chosen);
+    const events: AskEvent[] = [];
+    const run = provider.ask({ ...req, question: "树叶没有被晒烫，它还能把热送回来吗？", ...over }, (e) => events.push(e));
+    for (const [i, lines] of runs.entries()) {
+      await vi.waitFor(() => expect(children[i]?.sent).toBeTruthy());
+      lines.forEach((l) => children[i]!.out(l));
+      children[i]!.close(children[i]!.kill.mock.calls.length > 0 ? null : 0);
+    }
+    // Were it asked once more than is said here, it would not end.
+    await Promise.race([run.done, vi.waitFor(() => expect(children.length).toBeGreaterThan(runs.length))]);
+    const after = (option: string) => spawn.mock.calls.map(([, args]) => ((args as string[]).includes(option) ? (args as string[])[(args as string[]).indexOf(option) + 1] : null));
+    return { shown: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join(""), last: events.at(-1), efforts: after("--effort"), models: after("--model") };
+  }
+
+  it("is stopped where it is the model's own notes, and asked for once more with more thought", async () => {
+    const { shown, last, efforts, models } = await asked([
+      [INIT(), TEXT_START(), DELTA(NOTES.slice(0, 40)), DELTA(NOTES.slice(40))],
+      [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER), TEXT(ANSWER), RESULT(ANSWER)],
+    ]);
+    expect(shown).toBe(ANSWER);
+    expect(last).toEqual({ type: "done" });
+    expect(efforts).toEqual(["low", "medium"]);
+    expect(models).toEqual([null, null]);
+  });
+
+  it("is stopped too where the notes run on into the answer, and where the question speaks of English but does not ask for it", async () => {
+    const notes = "Say it in plain words, cite page two, not the wall: 夜里树叶比晴朗的天空暖得多，所以能送回热来。";
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), ...notes.match(/.{1,5}/gu)!.map(DELTA)], [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER), RESULT(ANSWER)]], { question: "这句英文我读不太懂，请用中文讲。" });
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low", "medium"]);
+  });
+
+  it("is asked for once more at once: the program that wrote the notes takes a while to end, and what it still says is not heard", async () => {
+    const children: FakeChild[] = [];
+    const provider = createClaudeCode({ spawn: () => (children.push(new FakeChild()), children.at(-1) as never), findCli: async () => "/x/claude", read: async () => "The whole essay.", emptyDir: async () => "/tmp/empty" });
+    const events: AskEvent[] = [];
+    const run = provider.ask({ ...req, question: "树叶没有被晒烫，它还能把热送回来吗？" }, (e) => events.push(e));
+    await vi.waitFor(() => expect(children[0]?.sent).toBeTruthy());
+    [INIT(), TEXT_START(), DELTA(NOTES)].forEach((l) => children[0]!.out(l));
+    await vi.waitFor(() => expect(children[1]?.sent).toBeTruthy());
+    [DELTA("cold effectively."), THINK_START(), TEXT_START(), DELTA("别的回答，不该看到。")].forEach((l) => children[0]!.out(l));
+    [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER)].forEach((l) => children[1]!.out(l));
+    children[0]!.close(null);
+    children[1]!.out(RESULT(ANSWER));
+    children[1]!.close(0);
+    await run.done;
+    expect(events).toEqual([{ type: "text", delta: ANSWER }, { type: "done" }]);
+  });
+
+  it("is asked for once more of the model the reader chose", async () => {
+    const { shown, efforts, models } = await asked([[INIT(), TEXT_START(), DELTA(NOTES)], [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER), RESULT(ANSWER)]], {}, "sonnet");
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low", "medium"]);
+    expect(models).toEqual(["sonnet", "sonnet"]);
+  });
+
+  it.each([":", "解", "出:", "<reasoning_effort>5</reasoning_effort>", "]<thinking_mode>\n\n</thinking_mode>"])("loses what the model let slip before it thought, and is asked for once: %j", async (slip) => {
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), DELTA(slip), TEXT(slip), THINK_START(), TEXT_START(), DELTA(ANSWER), TEXT(ANSWER), RESULT(ANSWER)]]);
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low"]);
+  });
+
+  it("loses what its maker stopped, and is what was written in its place", async () => {
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), DELTA(NOTES.slice(0, 40)), TEXT(NOTES.slice(0, 40)), REFUSED(), TEXT_START(), DELTA(ANSWER), TEXT(ANSWER), RESULT(ANSWER)]]);
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low"]);
+  });
+
+  it.each(["Prompt:\n \nResponse:\n ", ":", ""])("is asked for once more where the whole of it is no answer: %j", async (whole) => {
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), DELTA(whole), RESULT("")], [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER), RESULT(ANSWER)]]);
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low", "medium"]);
+  });
+
+  it("is shown the second time whatever it is, and not asked for a third time", async () => {
+    const again = "Need careful: doc says beyond 50% each further ten points adds less than 0.2 °C.\n\n到一半就差不多到头了。";
+    const { shown, last, efforts } = await asked([[INIT(), TEXT_START(), DELTA(NOTES)], [INIT(), TEXT_START(), DELTA(again.slice(0, 70)), DELTA(again.slice(70)), RESULT(again)]]);
+    expect(shown).toBe(again);
+    expect(last).toEqual({ type: "done" });
+    expect(efforts).toEqual(["low", "medium"]);
+  });
+
+  it("loses a stray mark before its first word", async () => {
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), DELTA("："), DELTA(ANSWER), RESULT(ANSWER)]]);
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low"]);
+  });
+
+  it("is looked at too where it comes as a whole and not in pieces", async () => {
+    const { shown, efforts } = await asked([[INIT(), TEXT(NOTES)], [INIT(), TEXT(ANSWER), RESULT(ANSWER)]]);
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low", "medium"]);
+  });
+
+  it("is asked for once more of the model that reads figures well, where it is about one", async () => {
+    const { shown, efforts, models } = await asked([[INIT(), TEXT_START(), DELTA(NOTES)], [INIT(), THINK_START(), TEXT_START(), DELTA(ANSWER), RESULT(ANSWER)]], { question: "图2里的虚线在哪里过零？", looks: { dir: "/kept/pages/d", pages: [2] } });
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["medium", "medium"]);
+    expect(models).toEqual(["opus", "opus"]);
+  });
+
+  it("may be put off by a word in English about the page it is going to look at", async () => {
+    const word = "I'll look at the figure on page 2 to see exactly where the dashed line crosses zero, then answer.";
+    const { shown, efforts } = await asked([[INIT(), TEXT_START(), DELTA(word.slice(0, 70)), DELTA(word.slice(70)), TEXT(word), TOOL_START(), TEXT_START(), DELTA(ANSWER), TEXT(ANSWER), RESULT(ANSWER)]], { looks: { dir: "/kept/pages/d", pages: [2] } });
+    expect(shown).toBe(ANSWER);
+    expect(efforts).toEqual(["low"]);
+  });
+
+  it("keeps its order where it comes as a whole, with a word before it about the page it is going to look at", async () => {
+    const word = "我先看一下第二页上的那张图，再来回答。";
+    const { shown, efforts } = await asked([[INIT(), TEXT(word), TEXT(ANSWER), RESULT(ANSWER)]], { looks: { dir: "/kept/pages/d", pages: [2] } });
+    expect(shown).toBe(`${word}\n\n${ANSWER}`);
+    expect(efforts).toEqual(["low"]);
+  });
+
+  it("is not asked for once more when the reader stops it, and nothing of it is shown", async () => {
+    const children: FakeChild[] = [];
+    const provider = createClaudeCode({ spawn: () => (children.push(new FakeChild()), children.at(-1) as never), findCli: async () => "/x/claude", read: async () => "The whole essay.", emptyDir: async () => "/tmp/empty" });
+    const events: AskEvent[] = [];
+    const run = provider.ask({ ...req, question: "树叶没有被晒烫，它还能把热送回来吗？" }, (e) => events.push(e));
+    await vi.waitFor(() => expect(children[0]?.sent).toBeTruthy());
+    [INIT(), TEXT_START(), DELTA(NOTES.slice(0, 40))].forEach((l) => children[0]!.out(l));
+    run.stop();
+    children[0]!.close(null);
+    await run.done;
+    expect(events).toEqual([]);
+    expect(children).toHaveLength(1);
+  });
+});
+
+describe("an answer in English to a question in another language that asks for it", () => {
+  const ENGLISH = "Leaves at night are about as warm as the air around them, and so they send far more heat back to the ground than a clear sky does.";
+
+  it.each([
+    ["请用英文回答：树叶没有被晒烫，它还能把热送回来吗？", []],
+    ["把我刚才说的翻译成英语。", []],
+    ["“把热送回来”英文怎么说？", []],
+    ["葉はなぜ熱を返すのですか。英語で答えてください。", []],
+    ["왜 그런지 영어로 설명해 주세요.", []],
+    ["那白天呢？", [{ question: "以后都用英文回答我。", answer: "I will." }]],
+  ])("is shown as it is, and asked for once: %s", async (question, thread) => {
+    const { child, spawn, provider, events } = setup(undefined, async () => "The whole essay.");
+    const run = provider.ask({ ...req, question, thread }, (e) => events.push(e));
+    await vi.waitFor(() => expect(child.sent).not.toBeNull());
+    [INIT(), TEXT_START(), ...ENGLISH.match(/.{1,5}/gu)!.map(DELTA), TEXT(ENGLISH), RESULT(ENGLISH)].forEach((l) => child.out(l));
+    child.close(0);
+    await Promise.race([run.done, vi.waitFor(() => expect(spawn.mock.calls.length).toBeGreaterThan(1))]);
+    expect(events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")).toBe(ENGLISH);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an answer in Chinese that begins as one, with no thought before it", () => {
+  const CHINESE: AskRequest = { ...req, question: "这句英文我读不太懂，请用中文讲。" };
+
+  it("is shown while it is being written", async () => {
+    const { child, provider, events } = setup(undefined, async () => "The whole essay.");
+    void provider.ask(CHINESE, (e) => events.push(e));
+    await vi.waitFor(() => expect(child.sent).not.toBeNull());
+    [INIT(), TEXT_START(), DELTA("晚上没有太阳，"), DELTA("所以树挡不了阳光")].forEach((l) => child.out(l));
+    expect(events.map((e) => (e.type === "text" ? e.delta : e)).join("")).toBe("晚上没有太阳，所以树挡不了阳光");
+  });
+
+  // The first six began answers of 2026-12-23; the others are made up: a term, a quotation, a number, a sum and a list of names in front, and answers of a few words.
+  it.each([
+    "白天树木降温,夜间反而增温。在冠层覆盖率60%的街道,14:00时比无树街道低2.6 °C。",
+    "因为太阳是个\"小光源\"：地面上一个点一旦被遮住，再加一层叶子也几乎没有区别。",
+    "简单说：\"linearly\"（线性地）是指树越多，夜里多出来的热就按同样的步子一直往上加。",
+    "Linearly. 夜里，树冠像一层盖子挡住天空，地面的热散不出去。",
+    "不能直接照搬；按文中的推理，成都这类潮湿气候里夜间代价应该更小。",
+    "会。树叶不用被晒烫，只要比晴朗的夜空暖，就能把热送回来。",
+    "Canopy cover（树冠覆盖率）是指从正上方看，树叶盖住地面的比例。",
+    "“The penalty should shrink as the air grows more humid, because the sky itself then sends more heat down.” 这句是说：空气越潮，夜里的代价越小。",
+    "27%。树冠盖住这么多街面时，夜里开始变暖。",
+    "2.6 °C × 8 h = 20.8 °C·h\n0.9 °C × 8 h = 7.2 °C·h\n20.8 °C·h − 7.2 °C·h = 13.6 °C·h\n所以白天省下的比夜里多出来的多。",
+    "比较了 ResNet-50、DenseNet-121、Vision Transformer、Swin Transformer、Random Forest 和 Support Vector Machine 六种。",
+    "是的。",
+    "不能。",
+    "42 [p. 3]。",
+    "r = 0.82 [p. 4]",
+    "Maria Wilson [p. 1]。",
+    "“Canopy cover”。",
+  ])("is shown whole, and asked for once: %s", async (answer) => {
+    const { child, spawn, provider, events } = setup(undefined, async () => "The whole essay.");
+    const run = provider.ask(CHINESE, (e) => events.push(e));
+    await vi.waitFor(() => expect(child.sent).not.toBeNull());
+    [INIT(), TEXT_START(), ...answer.match(/.{1,5}/gsu)!.map(DELTA), TEXT(answer), RESULT(answer)].forEach((l) => child.out(l));
+    child.close(0);
+    await Promise.race([run.done, vi.waitFor(() => expect(spawn.mock.calls.length).toBeGreaterThan(1))]);
+    expect(events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")).toBe(answer);
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 });

@@ -47,7 +47,7 @@ export function runClaude(
   o: RunOptions,
   spawn: SpawnFn,
   onEvent: (e: StreamEvent) => void,
-): { done: Promise<RunOutcome>; stop(): void; /** Gives a program that waits what it was started for. */ send(input: string, pictures?: readonly Uint8Array[]): void; pid?: number } {
+): { done: Promise<RunOutcome>; stop(): void; /** Stops it too, but is done with it at once: it takes the program 0.9 s to end (CLI 2.1.282, 2026-12-28). Nothing it still says is passed on. */ leave(): void; /** Gives a program that waits what it was started for. */ send(input: string, pictures?: readonly Uint8Array[]): void; pid?: number } {
   let settle!: (r: RunOutcome) => void;
   let settled = false;
   const done = new Promise<RunOutcome>((resolve) => {
@@ -66,6 +66,7 @@ export function runClaude(
   const letters = new StringDecoder("utf8"); // a character may arrive in two pieces
 
   const handle = (line: string) => {
+    if (settled) return;
     for (const e of parseStreamLine(line)) {
       if (e.type === "init") sessionId = e.sessionId;
       if (e.type === "result") {
@@ -81,7 +82,7 @@ export function runClaude(
     child = spawn(o.cliPath, o.input === null || o.pictures?.length ? [...o.args, "--input-format", "stream-json"] : o.args, { cwd: o.cwd, env: { ...CLI_ENV, ...o.env } });
   } catch (err) {
     settle({ ok: false, stopped: false, sessionId, error: `Could not start Claude Code: ${(err as Error).message}` });
-    return { done, stop: () => {}, send: () => {} };
+    return { done, stop: () => {}, leave: () => {}, send: () => {} };
   }
 
   // A program that ends without reading it all is told of by its exit.
@@ -116,6 +117,11 @@ export function runClaude(
       if (settled) return;
       stopped = true;
       child.kill("SIGTERM");
+    },
+    leave: () => {
+      if (settled) return;
+      child.kill("SIGTERM");
+      settle({ ok: false, stopped: true, sessionId, error: "(stopped)" });
     },
   };
 }

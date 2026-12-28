@@ -13,6 +13,8 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
 });
+/** The questions have not been written up, and nothing here asks for it. */
+const NO_WRAP_UP = { text: null, coming: null, problem: null, onWrite: () => {}, onStop: () => {} };
 const show = (view: string) => userEvent.click(within(screen.getByRole("group", { name: "What the notebook shows" })).getByRole("button", { name: view }));
 
 const box = (page: number, y: number) => [{ page, x: 0.1, y, w: 0.2, h: 0.02 }];
@@ -46,7 +48,7 @@ function opened(notes: Note[], questions: Question[] = [], sections: Section[] |
     onClose: vi.fn(),
     onLarge: vi.fn(),
   };
-  render(<Notebook notes={notes} questions={questions} sections={sections} pages={{}} large={large} place={() => null} {...on} />);
+  render(<Notebook wrapUp={NO_WRAP_UP} notes={notes} questions={questions} sections={sections} pages={{}} large={large} place={() => null} {...on} />);
   return on;
 }
 /** The notebook, being written in. */
@@ -94,7 +96,7 @@ describe("the notebook", () => {
     stubApp();
     render(
       <Reading.Provider value={{ id: "d" }}>
-        <Notebook notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={() => Promise.reject(new Error("The disk is full."))} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
+        <Notebook wrapUp={NO_WRAP_UP} notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={() => Promise.reject(new Error("The disk is full."))} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
       </Reading.Provider>,
     );
     await edit();
@@ -327,7 +329,7 @@ describe("the notebook", () => {
     const book = (onEdit: (id: number, text: string) => Promise<void>) =>
       render(
         <Reading.Provider value={{ id: "d" }}>
-          <Notebook notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
+          <Notebook wrapUp={NO_WRAP_UP} notes={[early]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />
         </Reading.Provider>,
       );
     const field = () => screen.getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement;
@@ -349,7 +351,7 @@ describe("the notebook", () => {
   it("keeps what is typed while the words before it are being kept", async () => {
     let done!: () => void;
     const onEdit = vi.fn(async (_id: number, _text: string) => new Promise<void>((r) => (done = r)));
-    const at = (text: string) => <Notebook notes={[{ ...early, text }]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />;
+    const at = (text: string) => <Notebook wrapUp={NO_WRAP_UP} notes={[{ ...early, text }]} questions={[]} onAdd={async () => whole} onSetOut={async () => {}} place={() => null} onEdit={onEdit} onRemove={async () => {}} onReword={async () => {}} onSay={async () => {}} onSection={() => {}} sections={null} pages={{}} onGoTo={() => {}} onCopy={async () => {}} onExport={async () => null} onOpenQuestion={() => {}} onClose={() => {}} large={false} onLarge={() => {}} />;
     const view = render(at("Why eight?"));
     await edit();
     const field = () => screen.getByRole("textbox", { name: "Your note" }) as HTMLTextAreaElement;

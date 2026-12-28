@@ -1,5 +1,5 @@
 import { listPackage } from "@electron/asar";
-import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { MODELS_DIR, MODEL_FILES } from "./scripts/models.mjs";
@@ -31,6 +31,15 @@ const update = Boolean(process.env.PACK_UPDATE);
 /** What speech recognition runs on, for each system. */
 const SPEECH = "node_modules/onnxruntime-node/bin/napi-v6";
 
+/**
+ * The pictures of the paintings the app comes with: a small one and a large one of each painting in the list, and
+ * nothing else (see scripts/paintings.mjs). A new version brings them too, since the versions that are out have none.
+ */
+const PAINTINGS_DIR = "paintings";
+const PAINTING_FILES = JSON.parse(readFileSync("src/shared/paintings.json", "utf8")).flatMap(({ key }) => [`small/${key}.jpg`, `large/${key}.webp`]);
+/** The files under a folder, each as it is called from there, with its size. */
+const filesIn = (dir) => new Map(existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).map((f) => [relative(dir, f).replaceAll("\\", "/"), statSync(f).size]) : []);
+
 /** All that may be in the app. Anything else is a file of ours, or of whoever packs it, that a reader should not be sent. */
 const MAY_HOLD = new Set(["out", "node_modules", "package.json", "LICENSE"]);
 function checkContents({ appOutDir, packager, electronPlatformName }) {
@@ -39,11 +48,13 @@ function checkContents({ appOutDir, packager, electronPlatformName }) {
   if (strange.length) throw new Error(`The app would carry what it should not: ${strange.join(", ")}`);
   const without = electronPlatformName === "win32" ? RUNTIME.filter((f) => !existsSync(join(resources, "app.asar.unpacked", SPEECH, "win32/x64", f))) : [];
   if (without.length) throw new Error(`Speech recognition would not start on a new Windows without ${without.join(", ")}: see scripts/windows-runtime.mjs.`);
-  const models = join(resources, "models");
-  const there = new Map(existsSync(models) ? readdirSync(models, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).map((f) => [relative(models, f).replaceAll("\\", "/"), statSync(f).size]) : []);
+  const there = filesIn(join(resources, "models"));
   const due = update ? new Map() : MODEL_FILES;
   const wrong = [...new Set([...there.keys(), ...due.keys()])].filter((f) => there.get(f) !== due.get(f));
   if (wrong.length) throw new Error(`These model files are missing, damaged or not to be packed: ${wrong.join(", ")}`);
+  const [packed, made] = [filesIn(join(resources, "paintings")), filesIn(PAINTINGS_DIR)];
+  const amiss = [...new Set([...packed.keys(), ...PAINTING_FILES])].filter((f) => !PAINTING_FILES.includes(f) || !packed.get(f) || packed.get(f) !== made.get(f));
+  if (amiss.length) throw new Error(`These pictures of the paintings are missing, damaged or not to be packed: ${amiss.join(", ")}`);
   const native = readdirSync(join(resources, "app.asar.unpacked", SPEECH));
   if (native.join() !== electronPlatformName) throw new Error(`Speech recognition is packed for ${native.join(", ") || "no system"}, not for ${electronPlatformName}.`);
 }
@@ -69,7 +80,11 @@ export default {
   productName: "Aristolearning",
   copyright: "Copyright © 2026 The Aristolearning authors",
   directories: { output: "dist", buildResources: "build" },
-  extraResources: [{ from: "THIRD-PARTY-LICENCES.txt", to: "THIRD-PARTY-LICENCES.txt" }, ...(update ? [] : [{ from: MODELS_DIR, to: "models", filter: [...MODEL_FILES.keys()] }])],
+  extraResources: [
+    { from: "THIRD-PARTY-LICENCES.txt", to: "THIRD-PARTY-LICENCES.txt" },
+    { from: PAINTINGS_DIR, to: "paintings", filter: PAINTING_FILES },
+    ...(update ? [] : [{ from: MODELS_DIR, to: "models", filter: [...MODEL_FILES.keys()] }]),
+  ],
   asarUnpack: ["node_modules/onnxruntime-node/bin/**"],
   npmRebuild: false,
   afterPack: checkContents,
@@ -82,7 +97,7 @@ export default {
     files: files("darwin", "arm64"),
     artifactName: "Aristolearning-mac-${arch}.${ext}",
     // They are not programs. The app's own signature covers them.
-    signIgnore: ["/Contents/Resources/models/"],
+    signIgnore: ["/Contents/Resources/models/", "/Contents/Resources/paintings/"],
     identity: signed ? undefined : "-",
     hardenedRuntime: signed,
     notarize: checked,

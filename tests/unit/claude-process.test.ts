@@ -57,6 +57,17 @@ describe("runClaude", () => {
     expect(r).toMatchObject({ ok: false, stopped: true, sessionId: "s1" });
   });
 
+  it("leave kills too, and is done without waiting for the end: nothing said after it is passed on", async () => {
+    const { child, events, run } = setup();
+    child.out(INIT());
+    run.leave();
+    expect(await run.done).toMatchObject({ ok: false, stopped: true, sessionId: "s1" });
+    expect(child.kill).toHaveBeenCalled();
+    child.out(TEXT("Hi") + RESULT("A"));
+    child.close(0);
+    expect(events.map((e) => e.type)).toEqual(["init"]);
+  });
+
   it("is_error result is a failure carrying the session id", async () => {
     const { child, run } = setup();
     child.out(RESULT("No conversation found", "s9", 0, true));

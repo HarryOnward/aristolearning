@@ -8,7 +8,6 @@ import { Keys } from "./Keys";
 import { Library } from "./Library";
 import { Mishap } from "./Mishap";
 import { NewVersion } from "./NewVersion";
-import { keepBringing } from "./daily";
 import { Reading } from "./reading";
 import { Reader } from "./Reader";
 import { SoundButton } from "./sound/SoundButton";
@@ -48,7 +47,6 @@ export function App() {
       else askNext(all, root);
     })();
   }, [list]);
-  useEffect(keepBringing, []);
   // The card is of the library: it is not open still when the reader comes back from a document, nor under a card that asks something.
   const away = at.view !== "library" || choosing !== null;
   useEffect(() => {

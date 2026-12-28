@@ -2,15 +2,16 @@ import { vi } from "vitest";
 import type { AppApi } from "../../../src/shared/api";
 import type { SpeechProgress } from "../../../src/shared/api";
 import type { Translating, TranslationProgress } from "../../../src/shared/translation";
-import type { AskUpdate, MapUpdate } from "../../../src/shared/types";
+import type { AskUpdate, MapUpdate, WrapUpSoFar } from "../../../src/shared/types";
 
-/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface, and `pushTranslating` the blocks there are of a page being translated, `pushProgress` how far a document's translating is. */
+/** A stand-in for `window.app`. Every method is a spy; `push` plays an answer update to the interface, and `pushTranslating` the blocks there are of a page being translated, `pushProgress` how far a document's translating is, `pushWrapUp` the paragraphs there are of a text that is being written. */
 export function stubApp() {
   const listeners = new Set<(u: AskUpdate) => void>();
   const maps = new Set<(u: MapUpdate) => void>();
   const downloads = new Set<(p: SpeechProgress) => void>();
   const translating = new Set<(made: Translating) => void>();
   const progress = new Set<(far: TranslationProgress) => void>();
+  const wrapping = new Set<(far: WrapUpSoFar) => void>();
   const app = {
     keys: { onShow: vi.fn<AppApi["keys"]["onShow"]>(() => () => {}) },
     whole: { scale: vi.fn() },
@@ -54,6 +55,13 @@ export function stubApp() {
       removeNote: vi.fn<AppApi["doc"]["removeNote"]>(async () => {}),
       restoreNote: vi.fn<AppApi["doc"]["restoreNote"]>(),
       setOutNote: vi.fn<AppApi["doc"]["setOutNote"]>(async () => null),
+      wrapUp: vi.fn<AppApi["doc"]["wrapUp"]>(async () => null),
+      wrappingUp: vi.fn<AppApi["doc"]["wrappingUp"]>(async () => null),
+      stopWrapUp: vi.fn<AppApi["doc"]["stopWrapUp"]>(async () => {}),
+      onWrappingUp: vi.fn<AppApi["doc"]["onWrappingUp"]>((cb) => {
+        wrapping.add(cb);
+        return () => void wrapping.delete(cb);
+      }),
     },
     collection: {
       list: vi.fn<AppApi["collection"]["list"]>(async () => []),
@@ -129,12 +137,8 @@ export function stubApp() {
       remove: vi.fn<AppApi["pictures"]["remove"]>(async () => {}),
     },
     paintings: {
-      kept: vi.fn<AppApi["paintings"]["kept"]>(async () => []),
-      get: vi.fn<AppApi["paintings"]["get"]>(async (key) => `data:image/jpeg;base64,${key}`),
-      bring: vi.fn<AppApi["paintings"]["bring"]>(async () => {
-        throw new Error("There is no network.");
-      }),
-      keep: vi.fn<AppApi["paintings"]["keep"]>(async () => {}),
+      small: vi.fn<AppApi["paintings"]["small"]>(async (key) => `data:image/jpeg;base64,${key}`),
+      large: vi.fn<AppApi["paintings"]["large"]>(async (key) => `data:image/webp;base64,${key}`),
     },
     updates: {
       state: vi.fn<AppApi["updates"]["state"]>(async () => null),
@@ -164,5 +168,5 @@ export function stubApp() {
     },
   } satisfies AppApi;
   window.app = app;
-  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)), pushTranslating: (made: Translating) => translating.forEach((l) => l(made)), pushProgress: (far: TranslationProgress) => progress.forEach((l) => l(far)) };
+  return { app, push: (u: AskUpdate) => listeners.forEach((l) => l(u)), listeners, pushMap: (u: MapUpdate) => maps.forEach((l) => l(u)), pushDownload: (p: SpeechProgress) => downloads.forEach((l) => l(p)), pushTranslating: (made: Translating) => translating.forEach((l) => l(made)), pushProgress: (far: TranslationProgress) => progress.forEach((l) => l(far)), pushWrapUp: (far: WrapUpSoFar) => wrapping.forEach((l) => l(far)) };
 }

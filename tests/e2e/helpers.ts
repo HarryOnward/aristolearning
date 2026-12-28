@@ -75,10 +75,25 @@ export async function ringCutBy(win: Page, selector: string): Promise<string[]> 
   return cut!;
 }
 
+/** Draws a picture in the page, 3000 by 2000, and gives it as a file's bytes. */
+export const drawn = async (win: Page) =>
+  Buffer.from(
+    await win.evaluate<string>(`(() => {
+      const el = document.createElement("canvas");
+      [el.width, el.height] = [3000, 2000];
+      const pen = el.getContext("2d");
+      const sky = pen.createLinearGradient(0, 0, 0, 2000);
+      for (const [at, c] of [[0, "#1f4e79"], [0.5, "#e8a15a"], [0.55, "#8c3b2e"], [1, "#1d2a3a"]]) sky.addColorStop(at, c);
+      pen.fillStyle = sky; pen.fillRect(0, 0, 3000, 2000);
+      pen.fillStyle = "#fff3d0"; pen.beginPath(); pen.arc(2000, 800, 260, 0, 7); pen.fill();
+      return el.toDataURL("image/png").split(",")[1];
+    })()`),
+    "base64",
+  );
+
 /**
  * Starts the built app with its own settings folder, so a test never reads or writes the reader's real one,
  * with a stand-in AI unless it brings its own, so that the programs of whoever is at the computer are left alone,
- * with no museum to ask for the day's painting, unless the test gives a picture to stand for it (READING_APP_MUSEUM),
  * in English, as chosen by its reader, unless the test says what language the system is in,
  * and out of sight, so a test run does not take the screen or the keyboard from whoever is at the computer.
  */
@@ -86,7 +101,7 @@ export async function launch(userData: string, env: Record<string, string> = {},
   const clean = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith("READING_APP_")));
   // Written only where nothing is yet: a second start finds what the first one kept.
   if (!env["READING_APP_LANGUAGE"]) await writeFile(join(userData, "settings.json"), JSON.stringify({ language: "en" }), { flag: "wx" }).catch(() => {});
-  return electron.launch({ args: [BUILT, `--user-data-dir=${userData}`, ...switches], env: { ...clean, READING_APP_BACKGROUND: "1", READING_APP_MUSEUM: "/no museum", ...(env["READING_APP_CLAUDE"] ? {} : { READING_APP_PROVIDER: "fake" }), ...env } });
+  return electron.launch({ args: [BUILT, `--user-data-dir=${userData}`, ...switches], env: { ...clean, READING_APP_BACKGROUND: "1", ...(env["READING_APP_CLAUDE"] ? {} : { READING_APP_PROVIDER: "fake" }), ...env } });
 }
 
 /**

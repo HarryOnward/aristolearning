@@ -313,16 +313,18 @@
   text-underline-offset: 3px;
 }
 
+/* A line is followed when it is looked for: until then it is lighter than the words, and each as light as the next. Against the deepest water it is still three to one. */
 .map .thread {
   fill: none;
-  stroke: #23303f;
-  stroke-width: 1.75;
+  stroke: #6f7d8c;
+  stroke-width: 1.25;
   transition: d 460ms var(--glide);
 }
 
-/* The line of questions that is pointed at, or open. */
+/* The line of questions that is pointed at, or that the keys have gone to. */
 .map .thread[data-lit] {
-  stroke-width: 3;
+  stroke: #23303f;
+  stroke-width: 1.75;
 }
 
 .map .thread.offer {

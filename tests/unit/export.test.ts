@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exportHtml, exportMarkdown, exportName } from "../../src/core/export";
-import type { DocRecord, Turn } from "../../src/shared/types";
+import type { DocRecord, Turn, WrapUp } from "../../src/shared/types";
 
 const turn = (question: string, answer: string, minute: number, more: Partial<Turn> = {}): Turn => ({ question, answer, status: "done", provider: "fake", asked: `2026-12-18T09:0${minute}:00.000Z`, ...more });
 const at = (level: 0 | 1 | 2 | 3, under: string | null = null): Pick<Turn, "stands"> => ({ stands: { level, under, by: "ai" } });
@@ -264,5 +264,66 @@ It goes round.
   it("loses nothing the reader wrote where the sections are not known", () => {
     for (const what of ["notes", "summary", "notebook"] as const) for (const words of ["It goes round.", "At what pressure?"]) expect(exportMarkdown(mine, what)).toContain(words);
     expect(exportHtml(mine, "summary", SECTIONS)).toContain("<b>Note:</b> <mark>At what pressure?</mark>");
+  });
+});
+
+describe("the questions written up, in what is exported", () => {
+  const WRITTEN: WrapUp = {
+    text: [
+      [
+        { says: "The refrigerant boils at a low temperature,", on: ["2"] },
+        { says: "and the heat it takes up leaves at the back.", on: ["1"] },
+      ],
+      [{ says: "It <takes> work to move heat the other way.", on: ["3"] }],
+    ],
+    from: ["1", "2", "3"],
+    provider: "fake",
+    made: "2026-12-18T09:09:00.000Z",
+  };
+  const rec: DocRecord = { ...REC, wrapUp: WRITTEN };
+  const SECTIONS = [{ title: "The start", page: 1, y: 0.1 }, { title: "The cycle", page: 2, y: 0.1 }, { title: "The back", page: 6, y: 0.1 }];
+  const inOrder = (made: string, order: string[]) => expect(order.map((w) => made.indexOf(w)).map((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toEqual(order.map(() => true));
+
+  it("stand first among its parts when everything is written: as one text, with who wrote it and without the numbers, which an export has none of", () => {
+    expect(exportMarkdown(rec, "notes")).toContain(`Read for the cycle.
+
+## Wrap-up
+
+*Written by an AI from your questions and their answers.*
+
+The refrigerant boils at a low temperature, and the heat it takes up leaves at the back.
+
+It \\<takes> work to move heat the other way.
+
+## Highlights
+`);
+  });
+
+  it("stand first among the parts of the notebook as it is copied", () => {
+    inOrder(exportMarkdown(rec, "notebook"), ["Read for the cycle.", "## Wrap-up", "*Written by an AI from your questions and their answers.*", "The refrigerant boils", "## Questions, in short"]);
+  });
+
+  it("stand before the first of the document's sections, after what lies in none of them", () => {
+    const nowhere: DocRecord = { ...rec, questions: [...rec.questions, { n: 5, anchor: null, turns: [turn("What is it all about?", "About cold.", 5, at(0))] }] };
+    for (const what of ["notes", "notebook"] as const) inOrder(exportMarkdown(nowhere, what, SECTIONS), ["Read for the cycle.", "What is it all about?", "## Wrap-up", "The refrigerant boils", "## The cycle", "## The back"]);
+  });
+
+  it("are no part of a summary or of the highlights, which are as they were", () => {
+    for (const what of ["summary", "highlights"] as const) {
+      expect(exportMarkdown(rec, what)).toBe(exportMarkdown(REC, what));
+      expect(exportMarkdown(rec, what, SECTIONS)).toBe(exportMarkdown(REC, what, SECTIONS));
+    }
+  });
+
+  it("are printed as they are written", () => {
+    expect(exportHtml(rec, "notes")).toContain('<h2>Wrap-up</h2><p class="aside">Written by an AI from your questions and their answers.</p><p>The refrigerant boils at a low temperature, and the heat it takes up leaves at the back.</p><p>It &lt;takes&gt; work to move heat the other way.</p><h2>Highlights</h2>');
+  });
+
+  it("run on with no space between where the language is written with none", () => {
+    const chinese: DocRecord = { ...REC, wrapUp: { ...WRITTEN, text: [[{ says: "制冷剂在低温下沸腾，", on: ["2"] }, { says: "吸走的热量从背面散出。", on: ["1"] }, { says: "So it is warm there.", on: ["1"] }, { says: "It takes work.", on: ["3"] }]] } };
+    expect(exportMarkdown(chinese, "notes")).toContain("制冷剂在低温下沸腾，吸走的热量从背面散出。So it is warm there. It takes work.");
+    // Nor after what is quoted in it.
+    const quoted: DocRecord = { ...REC, wrapUp: { ...WRITTEN, text: [[{ says: '这叫"制冷。"', on: ["2"] }, { says: "热量从背面散出。", on: ["1"] }, { says: 'It is "warm."', on: ["1"] }, { says: "It takes work.", on: ["3"] }]] } };
+    expect(exportMarkdown(quoted, "notes")).toContain('这叫"制冷。"热量从背面散出。It is "warm." It takes work.');
   });
 });

@@ -232,7 +232,7 @@ describe("the question map", () => {
     expect(flag("What is a head?").textContent).not.toContain("follow-up");
   });
 
-  it("marks the lines of the exchange that the pointer or an open question is in", async () => {
+  it("marks the lines of the exchange that the pointer is on, or that the keys have gone to, and none for a question that is only open", async () => {
     const q = QUESTIONS[0]!;
     show({ questions: [{ ...q, turns: [turn("Why divide?", 0, at(0)), turn("Why small?", 1, at(1, "1")), turn("What is a sum?", 2, at(2, "1.1"))] }, { ...QUESTIONS[1]!, turns: [turn("What is a head?", 3, at(0)), turn("Why several?", 4, at(1, "2"))] }] });
     const lit = () => document.querySelectorAll(".lines .thread[data-lit]").length;
@@ -241,9 +241,21 @@ describe("the question map", () => {
     expect(lit()).toBe(2);
     await userEvent.unhover(flag("Why small?"));
     expect(lit()).toBe(0);
+    // Open, and the pointer gone from it: it is known by its flag, and no line is heavier than another.
     await userEvent.click(flag("Why several?"));
     await userEvent.unhover(flag("Why several?"));
+    expect(flag("Why several?").getAttribute("aria-pressed")).toBe("true");
+    expect(lit()).toBe(0);
+    // Gone to with the keys, a question is where the reader is, as it is under the pointer.
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(flag("What is a head?"));
     expect(lit()).toBe(1);
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(flag("Why divide?"));
+    expect(lit()).toBe(2);
+    // The pointer used again, elsewhere, the keys are where the reader is no longer.
+    await userEvent.click(screen.getByText("Deeper to the right"));
+    expect(lit()).toBe(0);
   });
 
   it("puts a question about no passage beside the part its answer was found in", () => {

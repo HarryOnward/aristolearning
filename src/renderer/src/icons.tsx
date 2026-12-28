@@ -34,6 +34,18 @@ export function Swap() {
   );
 }
 
+/** Four pictures side by side: all there are. */
+export function Grid() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" {...line}>
+      <rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1" />
+      <rect x="9" y="2.25" width="4.75" height="4.75" rx="1" />
+      <rect x="2.25" y="9" width="4.75" height="4.75" rx="1" />
+      <rect x="9" y="9" width="4.75" height="4.75" rx="1" />
+    </svg>
+  );
+}
+
 export function More() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

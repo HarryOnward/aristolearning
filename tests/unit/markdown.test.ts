@@ -38,6 +38,23 @@ Stopped before an answer arrived.
     );
   });
 
+  it("writes what the questions come to before them, each statement with the numbers of the questions it rests on, as they are numbered here", () => {
+    const rec = doc([
+      { n: 1, anchor: null, turns: [turn({ question: "Why divide?", answer: "To keep the gradient." }), turn({ question: "An example?", answer: "With d = 64." })] },
+      { n: 2, anchor: null, turns: [turn({ question: "What is a head?", answer: "One reader.", asked: "2026-12-18T09:31:00.000Z" })] },
+    ]);
+    const wrapUp = { text: [[{ says: "A head is one reader,", on: ["2"] }, { says: "and its scores are divided to keep the gradient.", on: ["1", "1.1", "9"] }], [{ says: "That is <all>.", on: [] }]], from: ["1", "1.1", "2"], provider: "fake", made: "2026-12-18T09:40:00.000Z" };
+    expect(renderMarkdown({ ...rec, wrapUp })).toContain(`# Attention Is All You Need
+
+## Wrap-up
+
+A head is one reader, [3] and its scores are divided to keep the gradient. [1, 2]
+
+That is \\<all>.
+
+## 1. Why divide?`);
+  });
+
   it("writes the reader's own notes after the questions: the passage marked, then their words", () => {
     const md = renderMarkdown({
       version: 1,

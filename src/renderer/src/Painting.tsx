@@ -1,14 +1,15 @@
-import { due, onDay, paintingOf, type DailyPainting } from "../../shared/daily";
 import { day } from "../../shared/day";
 import { t } from "../../shared/i18n";
+import { PAINTINGS, type Painting as Card } from "../../shared/paintings";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { DocSummary, OwnPicture } from "../../shared/types";
-import { CAME, dailyOn, setDaily } from "./daily";
-import { More, Swap } from "./icons";
+import { Gallery } from "./Gallery";
+import { Grid, More, Swap } from "./icons";
+import { once } from "./once";
 import { KINDS, fromPhone, groundOf, meanOf, seedOf, small } from "./own";
-import { PAINTINGS, type PaintingOfTheDay } from "./paintings.sample";
 import { BREATH_EVERY, lies, over, raised, swell } from "./breath";
-import { CHANGE_EVERY, FADE, SPREAD, type Turn, read, through, towards, which, write } from "./turn";
+import { CHANGE_EVERY, FADE, SPREAD, type Turn, ofDay, read, through, towards, which, write } from "./turn";
 import { groundPicture } from "./ground-picture";
 import "./painting.css";
 
@@ -37,6 +38,12 @@ const AT_REST = 200;
 /** Where it is remembered how far on from the day's painting the reader went, and whether they keep changing. */
 const TURN_KEY = "painting.turn";
 const CHANGING_KEY = "painting.changing";
+/** The day the paintings were first seen on this computer: the first of them was that day's own, and each day since has the next. */
+const FIRST_KEY = "painting.first";
+/** The picture the reader chose to keep on the ground whatever the day: a painting's key, or what one of their own is kept as. */
+const CHOSEN_KEY = "painting.chosen";
+/** The longest side of one of the reader's own pictures as the gallery shows it among the others. */
+const TILE = 480;
 /** How often it is looked whether another day has begun, in milliseconds. */
 const DAY_CHECK = 60_000;
 /** The reader has held the ground once to see the picture, and need not be told of it again. A press this long, in milliseconds, shows it. */
@@ -63,30 +70,27 @@ const sheet = (w: number, h: number) => {
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A picture that takes its turn on the ground: a painting that came for its day, one the app came with, or one of the reader's own. */
-type Shown = { seed: number } & (
-  | { daily: DailyPainting; painting?: undefined; own?: undefined }
-  | { painting: PaintingOfTheDay; daily?: undefined; own?: undefined }
-  | { own: OwnPicture; daily?: undefined; painting?: undefined }
-);
-const ALL_PAINTINGS: Shown[] = PAINTINGS.map((painting) => ({ seed: painting.id, painting }));
-
-/** The pictures there are to be shown on a day, in the order they come in: the day's own first where it has come, those before it, the ones the app came with, and the reader's own. */
-const deckOf = (kept: string[], own: Shown[], today: number): Shown[] => [...due(kept, today).map((key): Shown => ({ seed: seedOf(key), daily: paintingOf(key)! })), ...ALL_PAINTINGS, ...own];
-/** Where a day begins in them: with its own painting, or, while that has not come, with a different one each day. */
-const startOf = (deck: Shown[], today: number) => (deck[0]?.daily === onDay(today) ? 0 : undefined);
+/** A picture that takes its turn on the ground: a painting the app came with, or one of the reader's own. */
+type Shown = { seed: number } & ({ painting: Card; own?: undefined } | { own: OwnPicture; painting?: undefined });
+const ALL_PAINTINGS: Shown[] = PAINTINGS.map((painting) => ({ seed: seedOf(painting.key), painting }));
+/** The pictures there are, in the order they come round in: the paintings, and after them the reader's own. */
+const deckOf = (own: Shown[]): Shown[] => [...ALL_PAINTINGS, ...own];
+/** What a picture is known by: a painting by its key, one of the reader's own by what it is kept as. */
+const nameOf = (shown: Shown) => (shown.painting ? shown.painting.key : shown.own.id);
 
 const byline = (p: { artist: string; date: string }) => [p.artist, p.date].filter(Boolean).join(", ");
 const whereSeen = (page: string) => (page.includes("clevelandart.org") ? t("See it at the Cleveland Museum of Art") : t("See it at The Met"));
 
 /**
- * SAMPLE. The ground is a mosaic in the day's painting's colours: every square has the colour of some place in
+ * The ground is a mosaic in the day's painting's colours: every square has the colour of some place in
  * the painting, taken at random, so that the picture itself is not there. It moves as a sea does: a slow swell
  * rolls across the ground aslant, its crests full of colour and its troughs nearly paper (breath.ts). Under the
  * pointer the swell is raised, so that the squares there are as squares on a crest. Pressing the ground brings the painting itself, brushwork and all, with a little of the mosaic in it, over the whole window, spreading from
  * where it is pressed; letting go takes it back to the mosaic. The reader can ask for another painting, or for
  * them to keep changing: the squares then go over to the new colours each in its own time. Everything is drawn as a few whole pictures laid
  * over one another and never tile by tile, so that a frame costs the same however large the window is.
+ * Each day has its own painting, one after another in the order of the app's list, unless the reader chose a picture
+ * to keep there: all of them, and the reader's own, are in the gallery (Gallery.tsx).
  * `localStorage["painting.sample"]` is "which:each", for looking at one: which painting, and how many of its
  * tiles go along one side of a square (4, as they are, makes them 6 pixels).
  */
@@ -109,83 +113,90 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
   const [asked, eachAsked] = (localStorage.getItem("painting.sample") ?? "").split(":");
   const each = [3, 4, 6, 8].includes(Number(eachAsked)) ? Number(eachAsked) : 4;
   const [turn, setTurn] = useState<Turn | null>(() => read(localStorage.getItem(TURN_KEY)));
+  const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN_KEY));
+  const [changing, setChanging] = useState(() => localStorage.getItem(CHANGING_KEY) === "1");
   // The reader's own come after the paintings. Until it is known which there are, nothing is on the ground: it
   // would only give way at once to another.
   const [own, setOwn] = useState<Shown[] | null>(null);
-  const [came, setCame] = useState<string[]>([]);
   const [today, setToday] = useState(() => day(Date.now()));
+  const [first] = useState(() => {
+    const kept = Number(localStorage.getItem(FIRST_KEY));
+    if (Number.isInteger(kept) && kept > 0) return kept;
+    localStorage.setItem(FIRST_KEY, String(today));
+    return today;
+  });
   useEffect(() => {
     let gone = false;
-    const known = (pictures: OwnPicture[]) => !gone && setOwn(pictures.map((o) => ({ seed: seedOf(o.id), own: o })));
-    void Promise.all([
-      window.app.pictures.list().catch((e: unknown) => {
-        if (!gone) onError(said(e));
-        return [];
-      }),
-      window.app.paintings.kept().catch(() => []),
-    ]).then(([pictures, paintings]) => {
-      if (!gone) setCame(paintings);
-      known(pictures);
-    });
+    window.app.pictures.list().then(
+      (pictures) => !gone && setOwn(pictures.map((o) => ({ seed: seedOf(o.id), own: o }))),
+      (e: unknown) => {
+        if (gone) return;
+        onError(said(e));
+        setOwn([]);
+      },
+    );
     return () => void (gone = true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once, as the ground is laid
   }, []);
-  const all = own && deckOf(came, own, today);
-  const firstOf = (deck: Shown[]) => (asked ? Number(asked) : startOf(deck, today));
-  const at = all && which(all.length, Date.now(), turn, firstOf(all));
+  const all = own && deckOf(own);
+  /** The day's own painting: never one of the reader's own. */
+  const firstOf = asked ? Number(asked) : ofDay(today, first, PAINTINGS.length);
+  // A picture the reader chose stays there whatever the day, for as long as it is one of those there are.
+  const keptAt = all && chosen !== null ? all.findIndex((shown) => nameOf(shown) === chosen) : -1;
+  const at = all && (keptAt >= 0 ? keptAt : which(all.length, Date.now(), turn, firstOf));
   const now = all && all[at!]!;
-  const p = now?.painting ?? now?.daily;
-  /** Puts one of the pictures there are on the ground. */
-  const goTo = (index: number, deck: Shown[]) => setTurn(towards(index, deck.length, Date.now(), firstOf(deck)));
-  /** The next painting, in place of this one. What was asked for on another day does not count. */
-  const another = () =>
+  const p = now?.painting;
+  /** Puts one of so many pictures on the ground for the day. */
+  const goTo = (index: number, count: number) => setTurn(towards(index, count, Date.now(), firstOf));
+  /**
+   * The next picture, in place of this one. One that was chosen gives its place to the next, which is then the
+   * chosen one; otherwise it is for the day, and what was asked for on another day does not count.
+   */
+  const another = () => {
+    if (all && keptAt >= 0) return setChosen(nameOf(all[(keptAt + 1) % all.length]!));
     setTurn((was) => {
       const today = day(Date.now());
       return { day: today, by: (was?.day === today ? was.by : 0) + 1 };
     });
-  // A painting can come while the library is open, and a day can begin. The new one is then on the ground, unless
-  // the reader has asked for another that day, which stays; and none is taken away from one who is looking at it.
-  const [arrived, setArrived] = useState(0);
+  };
+  /** Keeps one picture on the ground whatever the day. It was asked for by itself, so the pictures no longer change of themselves. */
+  const use = (name: string) => {
+    setChosen(name);
+    setChanging(false);
+  };
+  /** A new painting every day again, beginning with the day's own; or, turned off, the picture that is there stays. */
+  const setDaily = (on: boolean) => {
+    if (!on) return void (now && setChosen(nameOf(now)));
+    setChosen(null);
+    setTurn({ day: day(Date.now()), by: 0 });
+  };
+  // A day can begin while the library is open. Its painting is then on the ground, unless the reader keeps one
+  // there; and none is taken away from one who is looking at it.
   useEffect(() => {
-    const on = () => setArrived((n) => n + 1);
-    const timer = window.setInterval(() => day(Date.now()) !== today && on(), DAY_CHECK);
-    window.addEventListener(CAME, on);
+    let wait = 0;
+    const look = () => {
+      window.clearTimeout(wait);
+      const begun = day(Date.now());
+      if (begun === today) return;
+      if (document.documentElement.classList.contains("painting-shown")) return void (wait = window.setTimeout(look, HELD));
+      setToday(begun);
+    };
+    const timer = window.setInterval(look, DAY_CHECK);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener(CAME, on);
+      window.clearTimeout(wait);
     };
   }, [today]);
   useEffect(() => {
-    if (arrived === 0 || !own) return;
-    let gone = false;
-    let timer = 0;
-    const take = async () => {
-      if (document.documentElement.classList.contains("painting-shown")) return void (timer = window.setTimeout(() => void take(), HELD));
-      const keys = await window.app.paintings.kept().catch(() => null);
-      if (gone || !keys) return;
-      const begun = day(Date.now());
-      if (turn?.day === begun && now) {
-        const deck = deckOf(keys, own, begun);
-        const same = deck.findIndex((s) => s.seed === now.seed);
-        if (same >= 0) setTurn(towards(same, deck.length, Date.now(), asked ? Number(asked) : startOf(deck, begun)));
-      }
-      setCame(keys);
-      setToday(begun);
-    };
-    void take();
-    return () => {
-      gone = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each that comes
-  }, [arrived]);
-  useEffect(() => {
     if (turn) localStorage.setItem(TURN_KEY, write(turn));
   }, [turn]);
+  useEffect(() => {
+    if (chosen === null) localStorage.removeItem(CHOSEN_KEY);
+    else localStorage.setItem(CHOSEN_KEY, chosen);
+  }, [chosen]);
 
   // They can be left to change of themselves. Each stays its whole time, counted from when it came, however it
   // came; and none goes while nobody is looking, or while the painting itself is held up to be looked at.
-  const [changing, setChanging] = useState(() => localStorage.getItem(CHANGING_KEY) === "1");
   useEffect(() => {
     if (changing) localStorage.setItem(CHANGING_KEY, "1");
     else localStorage.removeItem(CHANGING_KEY);
@@ -196,7 +207,13 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
       if (!document.hidden && !document.documentElement.classList.contains("painting-shown")) another();
     }, CHANGE_EVERY);
     return () => window.clearInterval(timer);
-  }, [changing, turn]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- anew for each picture that comes, so that each has its whole time
+  }, [changing, turn, chosen, own]);
+
+  // A painting's small picture is asked for once: the ground's squares and the gallery are made from the same one.
+  // One of the reader's own is kept large, and is made small for the gallery, once too.
+  const smallOf = useRef(once((key: string) => window.app.paintings.small(key))).current;
+  const tileOf = useRef(once((id: string) => window.app.pictures.get(id).then((picture) => small(picture, TILE)))).current;
 
   // The picture is kept with the painting it is of: while the next one's is not yet there, the ground is still
   // the last one's, and never one painting's squares in another's colours.
@@ -205,19 +222,11 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
     if (!now) return;
     let gone = false;
     const img = new Image();
-    img.onload = () => !gone && setLoaded({ of: { id: now.seed, ground: now.painting?.ground ?? groundOf(meanOf(img)) }, img });
-    if (now.painting) img.src = now.painting.picture;
-    else if (now.daily)
-      window.app.paintings.get(now.daily.key).then(
-        (picture) => void (img.src = picture),
-        // It is no longer there: the next takes its place.
-        () => !gone && setCame((keys) => keys.filter((key) => key !== now.daily.key)),
-      );
-    else
-      window.app.pictures.get(now.own.id).then(
-        (picture) => void (img.src = picture),
-        (e: unknown) => !gone && onError(said(e)),
-      );
+    img.onload = () => !gone && setLoaded({ of: { id: now.seed, ground: groundOf(meanOf(img)) }, img });
+    (now.painting ? smallOf(now.painting.key) : window.app.pictures.get(now.own.id)).then(
+      (picture) => void (img.src = picture),
+      (e: unknown) => !gone && onError(said(e)),
+    );
     return () => void (gone = true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- for each picture, once
   }, [now?.seed]);
@@ -235,9 +244,9 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
     if (!now?.painting || loaded?.of.id !== now.seed) return;
     let gone = false;
     const img = new Image();
-    void now.painting
-      .large()
-      .then(({ default: src }) => {
+    void window.app.paintings
+      .large(now.painting.key)
+      .then((src) => {
         img.src = src;
         return img.decode();
       })
@@ -259,6 +268,14 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
   // What is not needed at every look is behind "More": it is put away by a press elsewhere, by Escape, and once
   // something was chosen.
   const [more, setMore] = useState(false);
+  // All the pictures there are, to choose from. When it is put away, the keyboard is back where it was opened from.
+  const [gallery, setGallery] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !gallery) opener.current?.focus();
+    wasOpen.current = gallery;
+  }, [gallery]);
   const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY) !== null);
   const pressedAt = useRef(0);
   const label = useRef<HTMLParagraphElement>(null);
@@ -288,7 +305,7 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
 
   const chooser = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
-  /** Adds what the reader chose, and puts the first of it on the ground. */
+  /** Adds what the reader chose, and keeps the first of it on the ground. */
   const add = async (files: File[]) => {
     if (files.length === 0) return;
     setAdding(true);
@@ -310,15 +327,13 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
       }
     }
     if (added.length > 0) {
-      const before = own ?? [];
-      const deck = deckOf(came, [...before, ...added], today);
-      setOwn([...before, ...added]);
-      goTo(deck.length - added.length, deck);
+      setOwn([...(own ?? []), ...added]);
+      use(nameOf(added[0]!));
     }
     if (problems.length > 0) onError(problems.join(" "));
     setAdding(false);
   };
-  /** Takes one of the reader's own away. The next is there in its place. */
+  /** Takes one of the reader's own away. What else is on the ground stays there. */
   const remove = async ({ id }: OwnPicture) => {
     onError(null);
     try {
@@ -327,9 +342,14 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
       return onError(said(e));
     }
     const left = (own ?? []).filter((o) => o.own?.id !== id);
-    const deck = deckOf(came, left, today);
     setOwn(left);
-    goTo(at! % deck.length, deck);
+    // It was kept on the ground: the day's painting is there again.
+    if (chosen === id) return setChosen(null);
+    if (keptAt >= 0 || !now) return;
+    // It was there for the day: the next is there in its place. Any other keeps its place, though it is counted from the first.
+    const deck = deckOf(left);
+    const same = deck.findIndex((shown) => nameOf(shown) === nameOf(now));
+    goTo(same >= 0 ? same : at! % deck.length, deck.length);
   };
   /** The colours that were on the ground last, for the next painting's to come out of. */
   const before = useRef<{ of: number; cols: number; rows: number; colours: Uint8ClampedArray } | null>(null);
@@ -338,13 +358,12 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
   // says. Once it is there, the same place leads to it.
   const [keeping, setKeeping] = useState(false);
   const kept = p && docs?.find((d) => d.url !== undefined && (d.url === p.read || d.url === p.page));
-  const keep = async (p: PaintingOfTheDay | DailyPainting) => {
+  const keep = async (p: Card) => {
     setKeeping(true);
     onError(null);
     try {
       const { title, artist, date, medium, dimensions, credit, page, read } = p;
-      const picture = "key" in p ? await window.app.paintings.get(p.key) : p.picture;
-      const { id } = await window.app.library.addPainting({ title, artist, date, medium, dimensions, credit, page, read, picture });
+      const { id } = await window.app.library.addPainting({ title, artist, date, medium, dimensions, credit, page, read, picture: await smallOf(p.key) });
       await onKept();
       onOpen(id);
     } catch (e) {
@@ -581,11 +600,11 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
     };
     // The painting starts to come the moment the ground is pressed: waiting to see whether the press is a long
     // one is felt as the app being slow.
-    // While the ring of colours is open, or the card that tells what was read, a press of the ground puts that
-    // away and does no more. This hears of the press first, on its way down, since they are gone once they have
-    // heard of it.
+    // While the ring of colours is open, or the card that tells what was read, or the gallery, a press of the
+    // ground puts that away and does no more. This hears of the press first, on its way down, since they are gone
+    // once they have heard of it.
     const down = (e: PointerEvent) => {
-      if (e.button !== 0 || !onGround(e.target) || document.querySelector(".ring, .your-reading")) return;
+      if (e.button !== 0 || !onGround(e.target) || document.querySelector(".ring, .your-reading, .gallery-ground")) return;
       const [x, y] = [e.clientX / SQUARE, e.clientY / SQUARE];
       Object.assign(pressed, { x, y, reach: Math.hypot(Math.max(x, cols - x), Math.max(y, rows - y)) });
       layOut();
@@ -655,6 +674,9 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
           <button aria-label={t("Another")} title={t("Another picture")} onClick={() => (setMore(false), another())}>
             <Swap />
           </button>
+          <button ref={opener} aria-label={t("All pictures")} title={t("All pictures")} aria-haspopup="dialog" onClick={() => (setMore(false), setGallery(true))}>
+            <Grid />
+          </button>
           <button aria-label={t("More")} title={t("More")} aria-expanded={more} onClick={() => setMore(!more)}>
             <More />
           </button>
@@ -664,9 +686,6 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
         <div className="painting-more" ref={menu} role="group" aria-label={t("This picture")}>
           {p && <p>{byline(p)}</p>}
           <button onClick={choose(() => setChanging(!changing))}>{changing ? t("Stop changing") : t("Keep changing")}</button>
-          <button title={t("It comes from the museum’s own website.")} onClick={choose(() => setDaily(!dailyOn()))}>
-            {dailyOn() ? t("Stop downloading new paintings") : t("Download a new painting every day")}
-          </button>
           <button disabled={adding} onClick={choose(() => chooser.current!.click())}>
             {t("Add your own pictures")}
           </button>
@@ -687,18 +706,38 @@ export function Painting({ docs, onKept, onOpen, onError }: { docs: DocSummary[]
             ))}
         </div>
       )}
-      <input
-        ref={chooser}
-        type="file"
-        accept={KINDS}
-        multiple
-        hidden
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = ""; // so that the same one can be chosen again
-          void add(files);
-        }}
-      />
+      {now && gallery && (
+        <Gallery
+          own={own!.map((shown) => shown.own!)}
+          using={nameOf(now)}
+          daily={keptAt < 0}
+          adding={adding}
+          smallOf={smallOf}
+          tileOf={tileOf}
+          onDaily={setDaily}
+          onUse={use}
+          onAdd={() => chooser.current!.click()}
+          onRemove={remove}
+          onError={onError}
+          onClose={() => setGallery(false)}
+        />
+      )}
+      {/* Outside the app's root, which is out of reach while the gallery is open: pictures are added from there too. */}
+      {createPortal(
+        <input
+          ref={chooser}
+          type="file"
+          accept={KINDS}
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = ""; // so that the same one can be chosen again
+            void add(files);
+          }}
+        />,
+        document.body,
+      )}
     </>
   );
 }

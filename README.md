@@ -5,7 +5,7 @@ A desktop app for reading a document and asking an AI about what you select. Eve
 - **Ask beside the page.** Select a passage and ask. The question stays at the edge of the page as a flag, and the answer opens beside it, with marks that lead to the page it rests on.
 - **See how deep your questions went.** The question map shows whether they spread from topic to topic or went down, one under another, to the basic facts the text rests on. It offers the question that would take you one level deeper.
 - **Explain it yourself.** Say in your own words what the document comes to, and see what you left out and what differs from the text.
-- **Keep your notes.** Highlights and notes, typed or spoken, are gathered in a notebook you can export as PDF or Markdown.
+- **Keep your notes.** Highlights and notes, typed or spoken, are gathered in a notebook you can export as PDF or Markdown. When you ask for it, your questions and their answers are written up there as one text.
 - **Ask several documents together.** What the answer takes from them is marked with the document and page it comes from.
 
 It reads PDF, web pages, EPUB, Word (.docx), Markdown, plain text and HTML.
@@ -17,7 +17,7 @@ It reads PDF, web pages, EPUB, Word (.docx), Markdown, plain text and HTML.
 
 ## Get it
 
-Versions for Mac and Windows appear under [Releases](https://github.com/HarryOnward/aristolearning/releases). Until the first one is there, run the app from its source, with Node 22.13 or newer:
+Versions for Mac and Windows are under [Releases](https://github.com/HarryOnward/aristolearning/releases). To run the app from its source, with Node 22.13 or newer:
 
 ```sh
 npm install

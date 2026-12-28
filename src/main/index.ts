@@ -5,7 +5,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { windowScript } from "../core/providers/sign-in";
 import { execFile, spawn } from "node:child_process";
-import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { CLAUDE_PLACES, createClaudeCode } from "../core/providers/claude-code";
@@ -213,6 +212,9 @@ const modelsRoot = () => hook("READING_APP_MODELS") ?? join(app.getPath("userDat
 /** The models the app came with. One fetched as an update comes without them: the version before has put them in the folder above. */
 const cameWith = (): string | null => (app.getAppPath().endsWith(".asar") && !hook("READING_APP_MODELS") ? join(app.getAppPath(), "..", "models") : null);
 
+/** The paintings' pictures: beside the app's code where the app is packaged, and in the source's own folder where it is run from there. */
+const paintingsDir = (): string => (app.getAppPath().endsWith(".asar") ? join(app.getAppPath(), "..", "paintings") : join(import.meta.dirname, "..", "..", "paintings"));
+
 function speech(): SpeechSetup {
   const base = { root: modelsRoot(), came: cameWith(), model: WHISPER_TURBO, fetchFile };
   // Lets voice input be driven in tests without a model.
@@ -291,13 +293,6 @@ void app.whenReady().then(async () => {
         return bin ? rename(path, join(bin, basename(path))) : shell.trashItem(path);
       },
       toJpeg,
-      // READING_APP_MUSEUM: a picture to be given for every painting, so that no test asks a museum for anything.
-      fetchPicture: async (url, signal) => {
-        const stand = hook("READING_APP_MUSEUM");
-        if (stand) return { ok: true, status: 200, body: Readable.from([await readFile(stand)]) };
-        const response = await net.fetch(url, { signal, credentials: "omit" });
-        return { ok: response.ok, status: response.status, body: response.body as AsyncIterable<Uint8Array> | null };
-      },
       // And a file to write the address into, so that a test opens nothing in anyone's browser.
       openOutside: async (url) => {
         const file = hook("READING_APP_OUTSIDE");
@@ -323,7 +318,7 @@ void app.whenReady().then(async () => {
         },
       },
     },
-    { looksRoot: join(app.getPath("userData"), "pages"), settingsFile: join(app.getPath("userData"), "settings.json"), libraryRoot: hook("READING_APP_LIBRARY"), system: languageFor(hook("READING_APP_LANGUAGE") ?? app.getPreferredSystemLanguages()[0]), usualRoot: join(hook("READING_APP_DOCUMENTS") ?? app.getPath("documents"), "Aristolearning"), ownFolder: dirname(app.getPath("exe")), providers: providers(), speech: speech() },
+    { looksRoot: join(app.getPath("userData"), "pages"), settingsFile: join(app.getPath("userData"), "settings.json"), paintings: paintingsDir(), libraryRoot: hook("READING_APP_LIBRARY"), system: languageFor(hook("READING_APP_LANGUAGE") ?? app.getPreferredSystemLanguages()[0]), usualRoot: join(hook("READING_APP_DOCUMENTS") ?? app.getPath("documents"), "Aristolearning"), ownFolder: dirname(app.getPath("exe")), providers: providers(), speech: speech() },
   );
   // The page may record sound, for voice input, and is refused everything else a page can ask for.
   const soundOnly = (permission: string, details: { mediaTypes?: readonly string[]; mediaType?: string }) =>

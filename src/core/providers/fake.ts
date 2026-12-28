@@ -2,7 +2,7 @@ import type { AskEvent } from "../../shared/types";
 import { GROUND, hasPlace } from "../../shared/map";
 import { bare } from "../../shared/translation";
 import type { Level, PointId, Said, Standing } from "../../shared/types";
-import type { AskRequest, PlacingRequest, Provider } from "./types";
+import type { AskRequest, PlacingRequest, Provider, WrappingRequest } from "./types";
 
 const nextTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -61,6 +61,13 @@ function sorted({ topics, documents, splitting }: NonNullable<AskRequest["sortin
   return JSON.stringify({ topics: [...groups].map(([name, docs]) => ({ ...(topics.find((t) => t.name === name && splitting === undefined) ? { id: topics.find((t) => t.name === name)!.id } : { name }), documents: docs })) });
 }
 
+/** The questions "written up": what each answer begins with, a paragraph to each question that was asked about no other, and after it those asked about its answer. */
+function wrapped({ questions }: WrappingRequest): string {
+  const said = (q: WrappingRequest["questions"][number]) => `${q.answer.replace(/\s+/g, " ").trim().split(/(?<=[.!?。！？])\s*/u)[0]} [${q.num}]`;
+  const after = (num: number): string[] => questions.filter((q) => q.under === num).flatMap((q) => [said(q), ...after(q.num)]);
+  return questions.filter((q) => q.under === undefined).map((q) => [said(q), ...after(q.num)].join(" ")).join("\n\n");
+}
+
 const EAST_ASIAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 /**
  * A page "translated", in the form an AI is told to answer in: each line of it that has two letters is a block, with the
@@ -92,7 +99,7 @@ export function createFake(script?: AskEvent[]): Provider {
       const starters = "1. What is this document about?\n2. What is its main claim?\n3. What does the claim rest on?";
       // A collection's documents are each pointed at, the first on its page 1, the next on its page 2, and so on.
       const marks = (req.sources ?? []).map((s, i) => ` [${s.n}, p. ${i + 1}]`).join("");
-      const given = req.tidying ? tidied(req.tidying) : req.sorting ? sorted(req.sorting) : req.listening ? heard(req.listening) : req.checking ? checked(req.checking) : req.comparing ? compared(req.comparing) : null;
+      const given = req.tidying ? tidied(req.tidying) : req.wrapping ? wrapped(req.wrapping) : req.sorting ? sorted(req.sorting) : req.listening ? heard(req.listening) : req.checking ? checked(req.checking) : req.comparing ? compared(req.comparing) : null;
       const page = req.translating ? translated(req.translating, req.language ?? "") : null;
       const events = (page ? [...page.map((delta) => ({ type: "text" as const, delta })), { type: "done" as const }] : null) ?? (given ? [{ type: "text" as const, delta: given }, { type: "done" as const }] : null) ?? (req.placing ? [{ type: "text" as const, delta: placesOf(req.placing) }, { type: "done" as const }] : null) ?? script ?? (req.starters ? [{ type: "text", delta: starters }, { type: "done" }] : null) ?? [{ type: "text", delta: `Fake answer to: ${req.question}${marks}` }, { type: "done" }];
       const done = (async () => {

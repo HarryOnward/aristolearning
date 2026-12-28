@@ -2,7 +2,7 @@ import type { Language } from "./i18n";
 import type { Section } from "./sections";
 import type { ReadingSummary } from "./readings";
 import type { Translated, TranslatedPage, Translating, TranslationProgress } from "./translation";
-import type { AddOutcome, AskInput, AskUpdate, CollectionSummary, CollectionView, DocRecord, DocSummary, Explained, ExportAs, ExportWhat, Finding, MapUpdate, Mine, Move, Note, NoteChange, NoteInput, OwnPicture, PaintingCard, PointId, Question, Remark, SearchHit, Standing, TopicsView } from "./types";
+import type { AddOutcome, AskInput, AskUpdate, CollectionSummary, CollectionView, DocRecord, DocSummary, Explained, ExportAs, ExportWhat, Finding, MapUpdate, Mine, Move, Note, NoteChange, NoteInput, OwnPicture, PaintingCard, PointId, Question, Remark, SearchHit, Standing, Stated, TopicsView, WrapUp, WrapUpSoFar } from "./types";
 
 /** An AI the app can put questions to. */
 export interface ProviderInfo {
@@ -124,6 +124,21 @@ export interface AppApi {
     editNote(id: string, noteId: number, change: NoteChange): Promise<Note>;
     /** Has the AI set out what the reader wrote in a note, their words kept beside it. Gives the note as kept, or null when it is left as it was. */
     setOutNote(id: string, noteId: number, providerId: string): Promise<Note | null>;
+    /**
+     * Has the AI write up what the document's answered questions come to, and gives the text as kept; null while none is
+     * answered, and when it was called off. It goes on when the document is left, and one that is on its way is waited
+     * for, not asked for again. When it fails, the text there was stays.
+     */
+    wrapUp(id: string, providerId: string): Promise<WrapUp | null>;
+    /**
+     * The finished paragraphs of the text that is being written now, none when it has only begun: whoever opens the
+     * document again waits for the whole of it with `wrapUp`. Null when none is being written.
+     */
+    wrappingUp(id: string): Promise<Stated[][] | null>;
+    /** Calls off the text that is being written: nothing of it is kept, and the one there was stays. */
+    stopWrapUp(id: string): Promise<void>;
+    /** Calls `cb` with what there is of a text that is being written, whenever a paragraph of it is finished. Returns a function that stops listening. */
+    onWrappingUp(cb: (far: WrapUpSoFar) => void): () => void;
     removeNote(id: string, noteId: number): Promise<void>;
     /** Puts back a note removed since the app was started, and returns it as kept: its number may be another. */
     restoreNote(id: string, noteId: number): Promise<Note>;
@@ -268,16 +283,12 @@ export interface AppApi {
     /** Moves the app's copy to the system's Trash. The reader's own file is not touched. */
     remove(id: string): Promise<void>;
   };
-  /** The paintings of the year that have come from their museums, one for each day. */
+  /** The pictures of the paintings the app comes with, each as a data address. */
   paintings: {
-    /** Those that are on this computer, by their keys. */
-    kept(): Promise<string[]>;
-    /** One of them, as a data address. */
-    get(key: string): Promise<string>;
-    /** Brings one from its museum, as it is there. */
-    bring(key: string): Promise<Uint8Array>;
-    /** Keeps one, made ready to be shown, as a JPEG. The oldest give way. */
-    keep(key: string, picture: Uint8Array): Promise<void>;
+    /** The small one, a JPEG: for the ground's squares and for the gallery. */
+    small(key: string): Promise<string>;
+    /** The large one, a WebP: for the painting brought up, or opened in the gallery. */
+    large(key: string): Promise<string>;
   };
   updates: {
     /** The newer version there is, or null. */
@@ -341,6 +352,9 @@ export const CHANNELS = [
   "doc:removeNote",
   "doc:restoreNote",
   "doc:setOutNote",
+  "doc:wrapUp",
+  "doc:wrappingUp",
+  "doc:stopWrapUp",
   "doc:looks",
   "doc:keepLook",
   "doc:reword",
@@ -392,10 +406,8 @@ export const CHANNELS = [
   "pictures:add",
   "pictures:convert",
   "pictures:remove",
-  "paintings:kept",
-  "paintings:get",
-  "paintings:bring",
-  "paintings:keep",
+  "paintings:small",
+  "paintings:large",
   "updates:state",
   "updates:get",
   "reading:read",
@@ -411,6 +423,7 @@ export const ASK_UPDATE = "ask:update";
 export const SUGGESTING = "ask:suggesting";
 export const TRANSLATING = "translate:translating";
 export const TRANSLATION_PROGRESS = "translate:progress";
+export const WRAPPING_UP = "doc:wrapping";
 /** Sent when the menu asks for the list of keys. */
 export const SHOW_KEYS = "keys:show";
 export const MAP_UPDATE = "map:update";

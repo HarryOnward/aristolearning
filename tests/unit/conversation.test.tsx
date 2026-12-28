@@ -1226,7 +1226,7 @@ describe("suggested questions", () => {
     const answer = document.querySelector(".answer")!;
     expect([...answer.children].map((el) => el.tagName)).toEqual(["P", "P", "OL", "UL", "P"]);
     const steps = [...answer.querySelectorAll("ol > li")];
-    expect(steps.map((li) => li.querySelector(".mark")!.textContent)).toEqual(["1.", "2."]);
+    expect(steps.map((li) => li.querySelector(".list-mark")!.textContent)).toEqual(["1.", "2."]);
     expect(steps[0]!.querySelector("strong")!.textContent).toBe("Prepared cells.");
     expect(steps[0]!.querySelector(".cite")!.textContent).toBe("p. 1");
     expect(steps[1]!.textContent).toBe("2.One guide in each.");

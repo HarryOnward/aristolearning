@@ -2,10 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Painting } from "../../src/renderer/src/Painting";
-import { PAINTINGS } from "../../src/renderer/src/paintings.sample";
+import { PAINTINGS } from "../../src/shared/paintings";
 import { groundOf, small } from "../../src/renderer/src/own";
-import { CAME, dailyOn, setDaily } from "../../src/renderer/src/daily";
-import { onDay } from "../../src/shared/daily";
 import { stubApp } from "./helpers/app-stub";
 import { CHANGE_EVERY } from "../../src/renderer/src/turn";
 
@@ -39,7 +37,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("painting.seen", "yes");
   vi.useFakeTimers();
-  // Day 20000 is the first painting's day.
+  // The first day the paintings are seen here is the first painting's day.
   vi.setSystemTime(noon(20_000));
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -61,7 +59,8 @@ describe("reading about the painting", () => {
     await settle();
     more("Read about it");
     await settle();
-    expect(app.library.addPainting).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: p.title }));
+    const { title, artist, date, medium, dimensions, credit, page, read } = p;
+    expect(app.library.addPainting).toHaveBeenCalledExactlyOnceWith({ title, artist, date, medium, dimensions, credit, page, read, picture: `data:image/jpeg;base64,${p.key}` });
     expect(onKept).toHaveBeenCalled();
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("painting");
   });
@@ -169,7 +168,7 @@ describe("the label", () => {
     expect(document.querySelector(".painting-name a")!.textContent).toBe(title(0));
     // Who painted it is said beside it.
     expect(document.querySelector(".painting-name .artist")!.textContent).toBe(`, ${PAINTINGS[0]!.artist}`);
-    expect(screen.getAllByRole("button").map((el) => el.getAttribute("aria-label"))).toEqual(["Another", "More"]);
+    expect(screen.getAllByRole("button").map((el) => el.getAttribute("aria-label"))).toEqual(["Another", "All pictures", "More"]);
     press("More");
     expect(menu()!.textContent).toContain(`${PAINTINGS[0]!.artist}, ${PAINTINGS[0]!.date}`);
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("true");
@@ -196,6 +195,8 @@ describe("the reader's own pictures on the ground", () => {
   const lake = { id: "1 Lake", name: "Lake" };
   const boat = { id: "2 Boat", name: "Boat" };
   const label = () => document.querySelector(".painting-name a, .painting-name .own-name")!.textContent;
+  /** The reader's own picture on the ground, by its name; none where a painting is there, whatever that is called. */
+  const mine = () => document.querySelector(".painting-name .own-name")?.textContent ?? null;
   const pick = async (...names: string[]) => {
     fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: names.map((name) => new File(["x"], name)) } });
     await settle();
@@ -211,7 +212,7 @@ describe("the reader's own pictures on the ground", () => {
     }
     expect([...seen].sort()).toEqual([...PAINTINGS.map((p) => p.title), "Lake", "Boat"].sort());
     expect(seen.indexOf("Boat")).toBe((seen.indexOf("Lake") + 1) % seen.length);
-    while (!label()!.startsWith("Lake")) press("Another");
+    while (mine() !== "Lake") press("Another");
     expect(screen.queryByRole("link")).toBeNull();
     await settle();
     expect(app.pictures.get).toHaveBeenCalledWith("1 Lake");
@@ -224,11 +225,32 @@ describe("the reader's own pictures on the ground", () => {
     app.pictures.add.mockResolvedValueOnce(lake).mockResolvedValueOnce(boat);
     await pick("Lake.png", "Boat.jpg");
     expect(app.pictures.add.mock.calls).toEqual([["Lake.png", "small Lake.png"], ["Boat.jpg", "small Boat.jpg"]]);
-    expect(label()).toMatch(/^Lake/);
+    expect(mine()).toBe("Lake");
     press("Another");
-    expect(label()).toMatch(/^Boat/);
+    expect(mine()).toBe("Boat");
     press("Another");
     expect(screen.getByRole("link").textContent).toBe(title(0));
+  });
+
+  it("stay on the ground from the day they are added, on the days after it too", async () => {
+    await show();
+    app.pictures.add.mockResolvedValueOnce(lake);
+    await pick("Lake.png");
+    expect(mine()).toBe("Lake");
+    cleanup();
+    app.pictures.list.mockResolvedValue([lake]);
+    vi.setSystemTime(noon(20_003));
+    await show();
+    expect(mine()).toBe("Lake");
+  });
+
+  it("stop the pictures changing when one is added, so that it is not gone a moment later", async () => {
+    await show();
+    more("Keep changing");
+    app.pictures.add.mockResolvedValueOnce(lake);
+    await pick("Lake.png");
+    wait(3 * CHANGE_EVERY);
+    expect(mine()).toBe("Lake");
   });
 
   it("can be a phone's pictures, which the system opens first", async () => {
@@ -244,13 +266,13 @@ describe("the reader's own pictures on the ground", () => {
     app.pictures.add.mockResolvedValueOnce(boat);
     await pick("letter.jpg", "Boat.jpg");
     expect(onError).toHaveBeenLastCalledWith("“letter.jpg” could not be opened as a picture.");
-    expect(label()).toMatch(/^Boat/);
+    expect(mine()).toBe("Boat");
   });
 
   it("can be removed, and the next is there; a painting cannot", async () => {
     app.pictures.list.mockResolvedValue([lake]);
     await show();
-    while (!label()!.startsWith("Lake")) {
+    while (mine() !== "Lake") {
       press("More");
       expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
       press("More");
@@ -262,6 +284,19 @@ describe("the reader's own pictures on the ground", () => {
     expect(screen.getByRole("link").textContent).toBe(title(0));
   });
 
+  it("give the ground back to the day's painting when the one that was kept there is removed", async () => {
+    await show();
+    app.pictures.add.mockResolvedValueOnce(lake);
+    await pick("Lake.png");
+    cleanup();
+    app.pictures.list.mockResolvedValue([lake]);
+    vi.setSystemTime(noon(20_002));
+    await show();
+    more("Remove");
+    await settle();
+    expect(screen.getByRole("link").textContent).toBe(title(2));
+  });
+
   it("that cannot be listed do not keep the paintings away", async () => {
     app.pictures.list.mockRejectedValue(new Error("The folder cannot be read."));
     await show();
@@ -270,107 +305,86 @@ describe("the reader's own pictures on the ground", () => {
   });
 });
 
-describe("the paintings that come day by day", () => {
-  const [today, yesterday, tomorrow] = [onDay(20_000), onDay(19_999), onDay(20_001)];
+describe("the day's painting", () => {
   const name = () => screen.getByRole("link").textContent;
-  const comes = async (...keys: string[]) => {
-    app.paintings.kept.mockResolvedValue(keys);
-    window.dispatchEvent(new Event(CAME));
-    await settle();
-  };
 
-  it("are what is on the ground: the day's own first, then those before it, the ones the app came with, and the reader's", async () => {
-    app.paintings.kept.mockResolvedValue([yesterday.key, tomorrow.key, today.key]);
-    app.pictures.list.mockResolvedValue([{ id: "1 Lake", name: "Lake" }]);
-    await show();
-    expect(name()).toBe(today.title);
-    expect(app.paintings.get).toHaveBeenLastCalledWith(today.key);
-    press("Another");
-    expect(name()).toBe(yesterday.title);
-    for (let n = 0; n < PAINTINGS.length; n++) {
-      press("Another");
-      expect(name()).toBe(title(n));
-    }
-    press("Another");
-    expect(document.querySelector(".own-name")!.textContent).toBe("Lake");
-    press("Another");
-    expect(name()).toBe(today.title);
-  });
-
-  it("give way to the ones the app came with while the day's has not come", async () => {
+  it("is the first of them on the day they are first seen here, and one further on each day after it", async () => {
     await show();
     expect(name()).toBe(title(0));
+    for (const later of [1, 2, 30]) {
+      cleanup();
+      vi.setSystemTime(noon(20_000 + later));
+      await show();
+      expect(name()).toBe(title(later));
+    }
   });
 
-  it("take their place as they come, unless the reader has asked for another that day", async () => {
+  it("is the first of them again once all have had their day, and never one of the reader's own", async () => {
+    app.pictures.list.mockResolvedValue([{ id: "1 Lake", name: "Lake" }]);
     await show();
-    await comes(today.key);
-    expect(name()).toBe(today.title);
+    for (const later of [PAINTINGS.length, PAINTINGS.length + 1, 3 * PAINTINGS.length + 7]) {
+      cleanup();
+      vi.setSystemTime(noon(20_000 + later));
+      await show();
+      expect(name()).toBe(title(later));
+    }
+  });
+
+  it("is counted from the day the paintings were first seen here, whenever that was", async () => {
+    vi.setSystemTime(noon(20_537));
+    await show();
+    expect(name()).toBe(title(0));
     cleanup();
-    localStorage.removeItem("painting.turn");
-    app.paintings.kept.mockResolvedValue([]);
+    vi.setSystemTime(noon(20_539));
     await show();
-    press("Another");
-    await comes(today.key);
-    expect(name()).toBe(title(1));
-    press("Another");
     expect(name()).toBe(title(2));
   });
 
-  it("do not take the place of one that is being looked at until it is let go", async () => {
+  it("is one of them still where the computer's clock was set back", async () => {
     await show();
+    cleanup();
+    vi.setSystemTime(noon(19_999));
+    await show();
+    expect(name()).toBe(title(PAINTINGS.length - 1));
+  });
+
+  it("is shown from the picture the app came with", async () => {
+    await show();
+    expect(app.paintings.small).toHaveBeenCalledExactlyOnceWith(PAINTINGS[0]!.key);
+  });
+
+  it("says so where its picture cannot be had", async () => {
+    app.paintings.small.mockRejectedValue(new Error("The picture of “A painting” is missing from the app."));
+    await show();
+    expect(onError).toHaveBeenLastCalledWith("The picture of “A painting” is missing from the app.");
+  });
+
+  it("changes with the day in a library that is left open, but not while it is being looked at", async () => {
+    await show();
+    vi.setSystemTime(noon(20_001));
     document.documentElement.classList.add("painting-shown");
-    await comes(today.key);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
     expect(name()).toBe(title(0));
     document.documentElement.classList.remove("painting-shown");
     await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
-    expect(name()).toBe(today.title);
+    expect(name()).toBe(title(1));
   });
 
-  it("change with the day in a library that is left open", async () => {
-    app.paintings.kept.mockResolvedValue([today.key, tomorrow.key]);
+  it("says who painted it and at which museum it is", async () => {
     await show();
-    vi.setSystemTime(noon(20_001));
-    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
-    expect(name()).toBe(tomorrow.title);
-  });
-
-  it("are passed over when one can no longer be read", async () => {
-    app.paintings.kept.mockResolvedValue([today.key]);
-    app.paintings.get.mockRejectedValue(new Error("gone"));
-    await show();
-    expect(PAINTINGS.map((p) => p.title)).toContain(name());
-    expect(onError).not.toHaveBeenCalledWith("gone");
-  });
-
-  it("say who painted them and at which museum they are", async () => {
-    const keys = [today.key, yesterday.key];
-    app.paintings.kept.mockResolvedValue(keys);
-    await show();
-    for (const p of [today, yesterday]) {
+    for (let n = 0; n < 12; n++) {
+      const p = PAINTINGS[n]!;
       const museum = p.key.startsWith("met-") ? "See it at The Met" : "See it at the Cleveland Museum of Art";
       expect(screen.getByRole("link").title).toBe(`${[p.artist, p.date].filter(Boolean).join(", ")}\n${museum}`);
       press("Another");
     }
   });
 
-  it("can be read about, with the picture that was kept", async () => {
-    app.paintings.kept.mockResolvedValue([today.key]);
-    render(<Painting docs={[]} onKept={async () => {}} onOpen={() => {}} onError={onError} />);
-    await settle();
-    more("Read about it");
-    await settle();
-    const { title, artist, date, medium, dimensions, credit, page, read } = today;
-    expect(app.library.addPainting).toHaveBeenCalledExactlyOnceWith({ title, artist, date, medium, dimensions, credit, page, read, picture: `data:image/jpeg;base64,${today.key}` });
-  });
-
-  it("can be switched off and on", async () => {
+  it("is not fetched from anywhere, and nothing in the menu says it is", async () => {
     await show();
-    more("Stop downloading new paintings");
-    expect(dailyOn()).toBe(false);
-    more("Download a new painting every day");
-    expect(dailyOn()).toBe(true);
-    setDaily(true);
+    press("More");
+    const said = [...document.querySelectorAll(".painting-more button")].map((el) => el.textContent);
+    expect(said).toEqual(["Keep changing", "Add your own pictures"]);
   });
 });
 

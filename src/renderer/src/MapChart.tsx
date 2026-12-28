@@ -23,6 +23,8 @@ const STEP = 12; // half of it in columns narrower than NARROW
 const NARROW = 150;
 /** How far to the left of a flag the line stands that leads down from it, and the ones that lead to it from the depth before, asked and not. */
 const STEM = 9;
+/** How far apart two such lines stand that pass the same questions. */
+const APART = 6;
 const INTO = { asked: 17, offer: 21 };
 /** How far above a flag a line that comes back to it runs. */
 const ABOVE = 8;
@@ -184,6 +186,23 @@ export function MapChart({
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   /** The question under the pointer. */
   const [pointed, setPointed] = useState<string | null>(null);
+  /** The question the keys have gone to: the reader is there as they are at one under the pointer. */
+  const [keyed, setKeyed] = useState<string | null>(null);
+  /** Whether what was done last was done with the keys. */
+  const byKeys = useRef(false);
+  useEffect(() => {
+    const keys = () => void (byKeys.current = true);
+    const pointer = () => {
+      byKeys.current = false;
+      setKeyed(null);
+    };
+    document.addEventListener("keydown", keys, true);
+    document.addEventListener("pointerdown", pointer, true);
+    return () => {
+      document.removeEventListener("keydown", keys, true);
+      document.removeEventListener("pointerdown", pointer, true);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const [el, about] = [pane.current!, room.current!];
@@ -348,34 +367,59 @@ export function MapChart({
     if (seen > 0 && Math.abs(seen - el.scrollTop) > 1 && seen !== sent.current) el.scrollTo?.({ top: (sent.current = seen) });
   });
 
+  /** Whether it hangs by a line led down from the flag of the one it came of, and is not led straight on from that one in its row. */
+  const hangs = (s: Spot, top: number, over: { y: number; spot: Spot }) => s.level <= over.spot.level || top > over.y;
+  /** Where the line from one to another ends that hangs from it: one less deep is come to from above. */
+  const endOf = (s: Spot, top: number, over: { spot: Spot }) => (s.level < over.spot.level ? top - ABOVE : top + FLAG.h / 2);
+  /**
+   * Where the line stands that leads down from a question to those that came of it and stand lower: to the left of its
+   * own flag and of every question of its depth that it passes on the way, so that it runs over nobody's words. Among
+   * those it passes, what could be asked next counts whether it is drawn or not: opening a question brings no words
+   * under a line. Where the line down from one of the questions it passes would stand in the same place, it stands to
+   * the left of that one too, for as many as there is room for between two depths: four, before two lie on each other.
+   */
+  const stems = new Map<string, { x: number; from: number; to: number }>();
+  for (const { y: top, spot: s } of at.values()) {
+    const over = s.under ? at.get(s.under) : undefined;
+    if (!over || quiet(s) || pending.has(s.key) || !hangs(s, top, over)) continue;
+    stems.set(over.spot.key, { x: 0, from: over.y + FLAG.h - 3, to: Math.max(stems.get(over.spot.key)?.to ?? 0, endOf(s, top, over)) });
+  }
+  // The shortest first: one that passes others is the one to stand further out.
+  const stood: { x: number; from: number; to: number }[] = [];
+  for (const [key, stem] of [...stems].sort(([, a], [, b]) => a.to - a.from - (b.to - b.from))) {
+    const { spot } = at.get(key)!;
+    const passed = [...at.values()].filter((p) => p.spot.level === spot.level && p.y < stem.to && p.y + p.tall > stem.from);
+    stem.x = Math.min(...passed.map((p) => p.x)) - STEM;
+    const least = Math.round(startOf(spot.level)) - APART / 2;
+    for (let beside; stem.x > least && (beside = stood.find((o) => o.to > stem.from && o.from < stem.to && Math.abs(o.x - stem.x) < APART)); ) stem.x = Math.max(least, beside.x - APART);
+    stood.push(stem);
+  }
+
   const lines = [...at.values()].flatMap(({ x, y: top, spot: s }) => {
     const over = s.under ? at.get(s.under) : undefined;
     if (!over) return [];
     const mid = FLAG.h / 2;
-    const [stem, into, above] = [over.x - STEM, x + FLAG.w / 2, top - ABOVE];
+    const [stem, into, above] = [stems.get(over.spot.key)?.x ?? over.x - STEM, x + FLAG.w / 2, top - ABOVE];
     /** It leaves from the foot of the flag it came of: from the middle it would seem to branch off the line that comes to that flag. */
     const foot = over.y + FLAG.h - 3;
-    const d =
-      s.level < over.spot.level
+    const d = !hangs(s, top, over)
+      ? by(xOf(over.spot.level + 1) - (s.offer === null ? INTO.asked : INTO.offer), { x: over.x + FLAG.w, y: over.y + mid }, { x, y: top + mid })
+      : s.level < over.spot.level
         ? // One less deep is led down beside the words of the one it came of, then back between two questions, and to its flag from above.
           `M${over.x} ${foot}L${stem + 6} ${foot}Q${stem} ${foot} ${stem} ${foot + 6}L${stem} ${above - 6}Q${stem} ${above} ${stem - 6} ${above}L${into + 4} ${above}Q${into} ${above} ${into} ${above + 4}L${into} ${top}`
-        :
-      s.level > over.spot.level && top > over.y
-        ? // One that stands lower hangs from the foot of the flag it came of. Led out of the line to the first, it was read as coming of that one's end.
-          `M${over.x} ${foot}L${stem + 6} ${foot}Q${stem} ${foot} ${stem} ${foot + 6}L${stem} ${top + mid - 6}Q${stem} ${top + mid} ${stem + 6} ${top + mid}L${x} ${top + mid}`
-        :
-      s.level > over.spot.level
-        ? by(xOf(over.spot.level + 1) - (s.offer === null ? INTO.asked : INTO.offer), { x: over.x + FLAG.w, y: over.y + mid }, { x, y: top + mid })
-        : // One as deep is led down to beside the flags, clear of their words.
-          `M${over.x} ${foot}L${over.x - STEM + 6} ${foot}Q${over.x - STEM} ${foot} ${over.x - STEM} ${foot + 6}L${over.x - STEM} ${top + mid - 6}Q${over.x - STEM} ${top + mid} ${over.x - STEM + 6} ${top + mid}L${x} ${top + mid}`;
+        : // One as deep, or deeper and lower, hangs from the foot of the flag it came of. Led out of the line to the first, a deeper one was read as coming of that one's end.
+          `M${over.x} ${foot}L${stem + 6} ${foot}Q${stem} ${foot} ${stem} ${foot + 6}L${stem} ${top + mid - 6}Q${stem} ${top + mid} ${stem + 6} ${top + mid}L${x} ${top + mid}`;
     return [{ key: s.key, d, offer: s.offer !== null, quiet: quiet(s) }];
   });
-  /** The line of questions the pointer is on, or the open one is in: all that led to it, and all that came of it. */
+  /**
+   * The line of questions the pointer is on, or the keys have gone to: all that led to it, and all that came of it. The
+   * open question is known by its flag alone: lines told apart with nothing pointed at were taken for a fault.
+   */
   const lit = new Set<string>();
   const comingOf = (key: string) => {
     for (const { spot: s } of at.values()) if (s.under === key && s.point && !lit.has(s.key)) (lit.add(s.key), comingOf(s.key));
   };
-  const middleOf = pointed !== null && at.has(pointed) ? pointed : open;
+  const middleOf = [pointed, keyed].find((key) => key !== null && at.has(key)) ?? null;
   if (middleOf !== null) {
     comingOf(middleOf);
     for (let s = at.get(middleOf)?.spot; s?.under; s = at.get(s.under)?.spot) lit.add(s.key);
@@ -482,7 +526,11 @@ export function MapChart({
         <svg className="lines" width={size.w} height={height} aria-hidden="true">
           {/* Where it will stand is not known yet, and a line would seem to say so. */}
           {lines.filter((l) => !l.quiet && !pending.has(l.key)).map((l) => (
-            <path key={l.key} className={l.offer ? "thread offer" : "thread"} data-lit={lit.has(l.key) || undefined} data-new={!settled.has(l.key) || undefined} d={l.d} style={{ d: `path("${l.d}")` } as CSSProperties} />
+            <path key={l.key} className={l.offer ? "thread offer" : "thread"} data-new={!settled.has(l.key) || undefined} d={l.d} style={{ d: `path("${l.d}")` } as CSSProperties} />
+          ))}
+          {/* Drawn again over the others, which would cut through them where they cross. */}
+          {lines.filter((l) => lit.has(l.key) && !l.offer && !pending.has(l.key)).map((l) => (
+            <path key={`lit ${l.key}`} className="thread" data-lit d={l.d} style={{ d: `path("${l.d}")` } as CSSProperties} />
           ))}
           {ring && settled.has(planted!) && <circle className="ripple" key={planted} cx={ring.x + FLAG.w / 2} cy={ring.y + FLAG.h / 2} r="0" />}
         </svg>
@@ -542,6 +590,8 @@ export function MapChart({
                   onClick={() => onChoose(s.key === open ? null : s.key)}
                   onPointerEnter={() => setPointed(s.key)}
                   onPointerLeave={() => setPointed(null)}
+                  onFocus={() => byKeys.current && setKeyed(s.key)}
+                  onBlur={() => setKeyed((key) => (key === s.key ? null : key))}
                 >
                   <span className="mark">
                     {numbers.get(s.key)}
