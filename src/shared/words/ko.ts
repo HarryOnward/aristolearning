@@ -856,6 +856,7 @@ export const KO: Words = {
     "The {0} could not be moved to the {1}: {2}": "{1}으로 옮길 수 없었습니다({0}): {2}",
     "The app does not know that language.": "앱에 없는 언어입니다.",
     "Nothing can be saved in {0}. Choose another folder.": "{0}에는 저장할 수 없습니다. 다른 폴더를 고르세요.",
+    "{0} is in the folder of the app itself, which is emptied with every new version. Choose another folder.": "{0}은(는) 앱 자체가 들어 있는 폴더 안에 있으며, 그 폴더는 새 버전이 설치될 때마다 비워집니다. 다른 폴더를 고르세요.",
     "That is not a painting the app can keep.": "앱이 그 그림을 보관할 수 없습니다.",
     "Those files could not be understood by the app.": "앱이 그 파일들을 처리할 수 없었습니다.",
     "One of the files could not be found where it was dropped from.": "파일 1개를 드래그한 원래 위치에서 찾을 수 없었습니다.",

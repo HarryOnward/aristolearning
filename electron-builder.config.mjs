@@ -99,6 +99,8 @@ export default {
     artifactName: `Aristolearning-windows-\${arch}${update ? "-update" : ""}.\${ext}`,
   },
   dmg: { writeUpdateInfo: false },
-  // Installed for whoever is signed in, which needs no administrator, in one step.
-  nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false, ...(update ? {} : { differentialPackage: false, include: "build/installer.nsh" }) },
+  // The reader is asked where the app is to go, and nothing else: it is installed for whoever is signed in, which needs no
+  // administrator, and in a folder that is the app's alone. A new version goes where the app already is, and asks nothing.
+  // The page that asks is shown by build/where.nsh, so the packer's own (allowToChangeInstallationDirectory) stays off.
+  nsis: { oneClick: false, perMachine: false, deleteAppDataOnUninstall: false, include: update ? "build/where.nsh" : "build/installer.nsh", ...(update ? {} : { differentialPackage: false }) },
 };

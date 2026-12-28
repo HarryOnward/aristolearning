@@ -115,6 +115,8 @@ describe("a message made in English", () => {
     expect(said("Claude is not signed in.")).toBe("还没有登录 Claude。");
     expect(said('"a.epub" could not be read as an EPUB book.')).toBe("无法把“a.epub”作为 EPUB 电子书读取。");
     expect(said("The document could not be moved to the Trash: EBUSY")).toBe("无法把文档移到废纸篓：EBUSY");
+    // A folder is named as Windows writes it.
+    expect(said("D:\\Aristolearning\\My library is in the folder of the app itself, which is emptied with every new version. Choose another folder.")).toBe("D:\\Aristolearning\\My library 在软件自身的安装文件夹里，每次更新都会清空那里。请选择另一个文件夹。");
     expect(said("Something nobody foresaw")).toBe("Something nobody foresaw");
   });
 });

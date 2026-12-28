@@ -856,6 +856,7 @@ export const ZH: Words = {
     "The {0} could not be moved to the {1}: {2}": "无法把{0}移到{1}：{2}",
     "The app does not know that language.": "软件不支持这种语言。",
     "Nothing can be saved in {0}. Choose another folder.": "无法在 {0} 里保存内容，请选择另一个文件夹。",
+    "{0} is in the folder of the app itself, which is emptied with every new version. Choose another folder.": "{0} 在软件自身的安装文件夹里，每次更新都会清空那里。请选择另一个文件夹。",
     "That is not a painting the app can keep.": "软件无法保存这幅画。",
     "Those files could not be understood by the app.": "软件无法识别这些文件。",
     "One of the files could not be found where it was dropped from.": "有一个文件在原来的位置找不到了。",

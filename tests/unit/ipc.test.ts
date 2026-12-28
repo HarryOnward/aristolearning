@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import { startServices, type Host, type SpeechSetup } from "../../src/main/ipc";
+import { liesIn, startServices, type Host, type SpeechSetup } from "../../src/main/ipc";
 import { modelDir, type FetchFile, type SpeechModel } from "../../src/core/speech/model";
 import { createFake } from "../../src/core/providers/fake";
 import { DAILY } from "../../src/shared/daily";
@@ -49,7 +49,7 @@ const value = async <T>(channel: Channel, ...args: unknown[]): Promise<T> => {
 /** Stopped when a test is done, as what they still write would keep its folder from being taken away. */
 const going: Awaited<ReturnType<typeof startServices>>[] = [];
 const start = async (libraryRoot: string | null, now?: () => Date) => {
-  const services = await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot, usualRoot: join(tmp, "Documents", "Aristolearning"), providers: { fake: createFake() }, speech, ...(now ? { now } : {}) });
+  const services = await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot, usualRoot: join(tmp, "Documents", "Aristolearning"), ownFolder: join(tmp, "app"), providers: { fake: createFake() }, speech, ...(now ? { now } : {}) });
   going.push(services);
   return services;
 };
@@ -269,6 +269,36 @@ describe("the app's services", () => {
     host.folder = locked;
     expect(await call("library:choose")).toEqual({ ok: false, error: `Nothing can be saved in ${locked}. Choose another folder.` });
     expect(await value("library:root")).toBe(join(tmp, "lib"));
+  });
+
+  it("knows a folder that lies in another, as Windows takes names and as the others do", () => {
+    for (const [folder, lies] of [["D:\\Aristolearning", true], ["d:\\aristolearning\\Library", true], ["D:\\Aristolearning\\..notes", true], ["D:\\Aristolearning library", false], ["D:\\", false], ["E:\\Aristolearning\\Library", false]] as const)
+      expect(liesIn(folder, "D:\\Aristolearning", win32), folder).toBe(lies);
+    for (const [folder, lies] of [["/Applications/A.app/Contents/MacOS", true], ["/Applications/A.app/Contents/MacOS/Library", true], ["/applications/a.app/contents/macos", false], ["/Applications/A.app", false]] as const)
+      expect(liesIn(folder, "/Applications/A.app/Contents/MacOS", posix), folder).toBe(lies);
+  });
+
+  it("refuses a folder inside the app's own, which every new version empties, and keeps the library it has", async () => {
+    await start(join(tmp, "lib"));
+    for (const inside of [join(tmp, "app"), join(tmp, "app", "Library")]) {
+      await mkdir(inside, { recursive: true });
+      host.folder = inside;
+      expect(await call("library:choose"), inside).toEqual({ ok: false, error: `${inside} is in the folder of the app itself, which is emptied with every new version. Choose another folder.` });
+    }
+    expect(await value("library:root")).toBe(join(tmp, "lib"));
+    // A folder beside it is as good as any, though its name begins as the app's does.
+    const beside = join(tmp, "app library");
+    await mkdir(beside);
+    host.folder = beside;
+    expect(await value("library:choose")).toBe(beside);
+  });
+
+  it("refuses the usual folder too where the app itself was put there, and makes nothing in it", async () => {
+    const usual = join(tmp, "Documents", "Aristolearning");
+    going.push(await startServices(host, { looksRoot: join(tmpdir(), "looks-test"), settingsFile: join(tmp, "settings.json"), libraryRoot: null, usualRoot: usual, ownFolder: usual, providers: { fake: createFake() }, speech }));
+    expect(await call("library:choose", true)).toEqual({ ok: false, error: `${usual} is in the folder of the app itself, which is emptied with every new version. Choose another folder.` });
+    expect(await value("library:root")).toBeNull();
+    await expect(stat(usual)).rejects.toThrow();
   });
 
   it("keeps the current library when choosing is cancelled", async () => {

@@ -323,7 +323,7 @@ void app.whenReady().then(async () => {
         },
       },
     },
-    { looksRoot: join(app.getPath("userData"), "pages"), settingsFile: join(app.getPath("userData"), "settings.json"), libraryRoot: hook("READING_APP_LIBRARY"), system: languageFor(hook("READING_APP_LANGUAGE") ?? app.getPreferredSystemLanguages()[0]), usualRoot: join(hook("READING_APP_DOCUMENTS") ?? app.getPath("documents"), "Aristolearning"), providers: providers(), speech: speech() },
+    { looksRoot: join(app.getPath("userData"), "pages"), settingsFile: join(app.getPath("userData"), "settings.json"), libraryRoot: hook("READING_APP_LIBRARY"), system: languageFor(hook("READING_APP_LANGUAGE") ?? app.getPreferredSystemLanguages()[0]), usualRoot: join(hook("READING_APP_DOCUMENTS") ?? app.getPath("documents"), "Aristolearning"), ownFolder: dirname(app.getPath("exe")), providers: providers(), speech: speech() },
   );
   // The page may record sound, for voice input, and is refused everything else a page can ask for.
   const soundOnly = (permission: string, details: { mediaTypes?: readonly string[]; mediaType?: string }) =>

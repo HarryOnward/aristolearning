@@ -1,6 +1,6 @@
 {
   "name": "reading-app",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "A desktop reader that keeps the questions you ask about a paper.",
   "type": "module",

@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, rmdir, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { AskService } from "../core/ask";
 import { Collections } from "../core/collections";
 import { ExplainService } from "../core/explain";
@@ -201,8 +201,14 @@ function asDocIds(v: unknown): string[] {
   return v as string[];
 }
 
+/** Whether a folder is another one or lies in it, as the system this runs on takes folders' names: on Windows, capitals and small letters are one. */
+export function liesIn(folder: string, other: string, path: Pick<typeof import("node:path"), "relative" | "isAbsolute" | "sep"> = { relative, isAbsolute, sep }): boolean {
+  const from = path.relative(other, folder);
+  return from === "" || (from !== ".." && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from));
+}
+
 /** Connects the interface's calls to the library, the records and the ask service. */
-export async function startServices(host: Host, opts: { settingsFile: string; /** Where pictures of documents' pages are kept. */ looksRoot: string; libraryRoot: string | null; usualRoot: string; /** The language the system is in: the interface's, until the reader chooses. */ system?: Language; providers: Record<string, Provider>; speech: SpeechSetup; /** What time it is: the system's, unless a test says. */ now?: () => Date }): Promise<Services> {
+export async function startServices(host: Host, opts: { settingsFile: string; /** Where pictures of documents' pages are kept. */ looksRoot: string; libraryRoot: string | null; usualRoot: string; /** The folder the app itself is in. A new version, and taking the app away, empty all of it. */ ownFolder?: string; /** The language the system is in: the interface's, until the reader chooses. */ system?: Language; providers: Record<string, Provider>; speech: SpeechSetup; /** What time it is: the system's, unless a test says. */ now?: () => Date }): Promise<Services> {
   const { speech } = opts;
   // Where this fails, on a full disk say, the reader is offered the download, which says what is wrong.
   const brought = speech.came ? bringModel(speech.came, speech.root, speech.model).catch((e) => console.error("The speech model could not be put in place:", e)) : Promise.resolve();
@@ -376,6 +382,8 @@ export async function startServices(host: Host, opts: { settingsFile: string; /*
     "library:choose": async (usual) => {
       const chosen = usual === true ? opts.usualRoot : await host.pickFolder();
       if (!chosen) return null;
+      // Said now, not when a new version has taken the reader's documents away with the app it replaces.
+      if (opts.ownFolder && liesIn(chosen, opts.ownFolder)) throw new Error(`${chosen} is in the folder of the app itself, which is emptied with every new version. Choose another folder.`);
       if (usual === true) await mkdir(chosen, { recursive: true });
       // Said now, not when the first document cannot be added.
       const trial = await mkdtemp(join(chosen, ".trial-")).catch(() => null);

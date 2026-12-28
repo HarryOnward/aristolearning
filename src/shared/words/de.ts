@@ -856,6 +856,7 @@ export const DE: Words = {
     "The {0} could not be moved to the {1}: {2}": "In den {1} konnte {0} nicht gelegt werden: {2}",
     "The app does not know that language.": "Die App kennt diese Sprache nicht.",
     "Nothing can be saved in {0}. Choose another folder.": "In {0} kann nichts gespeichert werden. Wähl einen anderen Ordner.",
+    "{0} is in the folder of the app itself, which is emptied with every new version. Choose another folder.": "{0} liegt im Ordner der App selbst, der bei jeder neuen Version geleert wird. Wähl einen anderen Ordner.",
     "That is not a painting the app can keep.": "Dieses Gemälde kann die App nicht speichern.",
     "Those files could not be understood by the app.": "Die App konnte diese Dateien nicht verarbeiten.",
     "One of the files could not be found where it was dropped from.": "Eine der Dateien wurde dort, wo sie herkam, nicht mehr gefunden.",

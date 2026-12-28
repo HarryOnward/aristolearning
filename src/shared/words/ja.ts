@@ -856,6 +856,7 @@ export const JA: Words = {
     "The {0} could not be moved to the {1}: {2}": "{0}を{1}に入れられませんでした：{2}",
     "The app does not know that language.": "その言語はアプリにありません。",
     "Nothing can be saved in {0}. Choose another folder.": "{0}には保存できません。別のフォルダを選んでください。",
+    "{0} is in the folder of the app itself, which is emptied with every new version. Choose another folder.": "{0}はアプリ本体のフォルダの中にあり、そこは新しいバージョンのたびに空になります。別のフォルダを選んでください。",
     "That is not a painting the app can keep.": "その絵は保存できません。",
     "Those files could not be understood by the app.": "それらのファイルを処理できませんでした。",
     "One of the files could not be found where it was dropped from.": "ドラッグ元に見つからないファイルが1件ありました。",
