@@ -1,6 +1,7 @@
 import { expect, test, type ElectronApplication } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { LANGUAGES } from "../../src/shared/i18n";
 import { launch, tempDir } from "./helpers";
 
 let app: ElectronApplication | undefined;
@@ -188,3 +189,30 @@ test("asked on the map with no AI chosen, the question waits while one is chosen
   await win.getByRole("button", { name: "Send" }).click();
   await expect(win.getByRole("region", { name: "What is this?" }).getByText("Fake answer to: What is this?")).toBeVisible();
 });
+
+for (const { value, tag } of LANGUAGES)
+  test(`says in ${value} what codex has to do with ChatGPT, all of it on the card in the smallest window`, async () => {
+    const [user, library] = [await tempDir("reading-user-"), await tempDir("reading-lib-")];
+    app = await launch(user, { READING_APP_LIBRARY: library, READING_APP_PROVIDER: "fakes", READING_APP_LANGUAGE: tag });
+    const win = await app.firstWindow();
+    await win.locator(".chooser").waitFor();
+    await app.evaluate(({ BrowserWindow, ipcMain }) => {
+      ipcMain.removeHandler("providers:check");
+      ipcMain.handle("providers:check", (_e, id) => ({ ok: true, value: id === "chatgpt" ? { state: "missing", home: "https://example.org/", install: { program: "codex", from: "chatgpt.com", megabytes: 210 } } : { state: "ready" } }));
+      BrowserWindow.getAllWindows()[0]!.setContentSize(900, 600);
+    });
+    await win.reload(); // it has asked already as it opened
+    // The first card asks for the language, where that is not known yet.
+    const tongue = win.locator(".chooser:not(.of-ais) button").first();
+    const card = win.locator(".chooser.of-ais");
+    await expect(tongue.or(card)).toBeVisible();
+    if (!(await card.isVisible())) await win.locator(`.chooser [lang="${tag}"]`).first().click();
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "ChatGPT" }).click();
+    await expect(card.locator(".state b")).toHaveText("codex");
+    await expect(card.locator(".state")).toContainText("chatgpt.com");
+    if (process.env["SHOT"]) await win.screenshot({ path: `${process.env["SHOT"]}-codex-${value}.png` });
+    const box = (await card.boundingBox())!;
+    if (process.env["SHOT"]) console.log(value, Math.round(box.y), Math.round(box.height));
+    expect(box.y + box.height).toBeLessThanOrEqual(600);
+  });

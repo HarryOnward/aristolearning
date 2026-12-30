@@ -19,7 +19,7 @@
    It is in the middle with as much to say as most have, and higher where the window is too low for the one with the most. */
 .chooser.of-ais {
   align-self: start;
-  margin-top: max(48px, min(50vh - 190px, 100vh - 540px));
+  margin-top: max(48px, min(50vh - 145px, 100vh - 450px));
 }
 
 /* Clear enough for the colours beneath to come through, and frosted enough for the words to be read on any of them. */
@@ -50,13 +50,6 @@
   font-weight: 600;
   line-height: 24px;
   text-align: center;
-}
-
-/* What the app is for, said once, to someone who has just opened it. */
-.chooser .what {
-  margin: 0 0 18px;
-  text-align: center;
-  text-wrap: balance;
 }
 
 /* The AIs' names, more than a switch has room for in one row: two rows in the same ground, each filled by those in it. */

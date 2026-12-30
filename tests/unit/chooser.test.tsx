@@ -30,7 +30,6 @@ describe("choosing which AI answers", () => {
   it("is asked as the app opens, and once chosen the card is gone and the choice kept", async () => {
     const app = open(null);
     await waitFor(() => expect(card()).toBeTruthy());
-    expect(card()!.textContent).toContain("Ask about what you read.");
     press("Gemini");
     await screen.findByText("Ready on this computer.");
     press("Start reading");
@@ -224,6 +223,12 @@ describe("choosing which AI answers", () => {
     await screen.findByText("Ready on this computer.");
   });
 
+  it("asks its question first, with nothing about the app before it", async () => {
+    open(null);
+    await waitFor(() => expect(card()).toBeTruthy());
+    expect(card()!.textContent!.startsWith("Who answers your questions?")).toBe(true);
+  });
+
   it("marks those that are not on this computer among the names", async () => {
     open(null, { gemini: { state: "missing", home: "https://example.org/get" } });
     await waitFor(() => expect(card()).toBeTruthy());
@@ -258,7 +263,7 @@ describe("choosing which AI answers", () => {
     app.providers.install.mockImplementation(() => new Promise((_r, no) => (fail = no)));
     await waitFor(() => expect(card()).toBeTruthy());
     press("Gemini");
-    await waitFor(() => expect(card()!.textContent).toContain("Not on this computer yet. The program gem can be installed from gem.example, about 60 MB."));
+    await waitFor(() => expect(card()!.textContent).toContain("Gemini answers here through the program gem, which was not found on this computer. It can be installed from gem.example, about 60 MB. Then sign in with the account you use for Gemini."));
     press("Install");
     press("Stop waiting");
     expect(app.providers.stopSignIn).toHaveBeenCalledWith("gemini");

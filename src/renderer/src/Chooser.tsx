@@ -222,7 +222,6 @@ export function Chooser({ ais, place, onPlace, onChosen, onClose }: { ais: Provi
   return (
     <div className="choosing-ground">
       <div className="chooser of-ais" role="dialog" aria-modal="true" aria-labelledby="chooser-name" tabIndex={-1} ref={card} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        {!before && <p className="what">{t("Ask about what you read. Your questions stay beside the text, and a map shows how deep they went.")}</p>}
         <h1 id="chooser-name">{t("Who answers your questions?")}</h1>
         <div className="ais" role="group" aria-label={t("AI")}>
           {ais.map((a) => (
@@ -309,7 +308,8 @@ export function Chooser({ ais, place, onPlace, onChosen, onClose }: { ais: Provi
                 : is.program
                 ? // Shown to whoever has that app and to whoever has nothing: which of them it is, is not known.
                   tt("It needs the program {0}, which its desktop app does not bring. It can be installed from {1}, about {2} MB.", <b>{toGet.program}</b>, toGet.from, toGet.megabytes)
-                : tt("Not on this computer yet. The program {0} can be installed from {1}, about {2} MB.", <b>{toGet.program}</b>, toGet.from, toGet.megabytes)}
+                : // Its name and the program's differ, as with ChatGPT and codex: what the one has to do with the other is said.
+                  tt("{0} answers here through the program {1}, which was not found on this computer. It can be installed from {2}, about {3} MB. Then sign in with the account you use for {0}.", name, <b>{toGet.program}</b>, toGet.from, toGet.megabytes)}
             </p>
           ) : (
             <p>{is.old ? tt("The program {0} on this computer is too old. {1}", <b>{is.program ?? name}</b>, howTo(is.home)) : is.program ? tt("Not on this computer yet. It needs the program {0}, which its desktop app does not bring. {1}", <b>{is.program}</b>, howTo(is.home)) : tt("Not on this computer yet. {0}", howTo(is.home))}</p>
